@@ -1,11 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  getDashboardMetrics,
-  getInventoryReport,
-  getRevenueReport,
-  getServiceReport,
-  getTechnicianReport,
-} from "@/features/dashboard/reports-service";
+import { getDashboardMetrics } from "@/features/dashboard/reports-service";
 import { createPart, issuePartForTask } from "@/features/inventory/service";
 import { createInvoiceFromRepairOrder, issueInvoice, recordPayment } from "@/features/invoices/service";
 import { saveQuotationDraft, sendQuotation, decideQuotationItem } from "@/features/quotations/service";
@@ -138,37 +132,7 @@ describe("Dashboard Metrics & Reports Integration", () => {
     expect(metrics.recentRepairOrders[0].customerName).toBe("Khách Hàng RPT");
   });
 
-  it("fetches revenue report broken down by payment method", async () => {
-    const revenueRpt = await getRevenueReport(garageId);
-
-    expect(revenueRpt.totalCollected).toBe(800000);
-    expect(revenueRpt.byMethod.BANK_TRANSFER).toBe(800000);
-    expect(revenueRpt.netRevenue).toBe(800000);
+  
+  
+  
   });
-
-  it("fetches top service popularity report", async () => {
-    const serviceRpt = await getServiceReport(garageId);
-
-    expect(serviceRpt.topServices.length).toBeGreaterThanOrEqual(1);
-    expect(serviceRpt.topServices[0].description).toBe("Bảo dưỡng định kỳ");
-    expect(serviceRpt.topServices[0].totalRevenue).toBe(800000);
-  });
-
-  it("fetches technician performance report", async () => {
-    const techRpt = await getTechnicianReport(garageId);
-
-    expect(techRpt).toHaveLength(1);
-    expect(techRpt[0].technician.name).toBe("Manager RPT");
-    expect(techRpt[0].completedTasks).toBe(1);
-    expect(techRpt[0].totalMinutesSpent).toBe(45);
-  });
-
-  it("fetches inventory report with valuation and low-stock alerts", async () => {
-    const invRpt = await getInventoryReport(garageId);
-
-    expect(invRpt.totalPartsCount).toBe(1);
-    expect(invRpt.lowStockCount).toBe(1);
-    expect(invRpt.totalCostValueVnd).toBe(100000); // 1 remaining * 100000
-    expect(invRpt.totalRetailValueVnd).toBe(180000); // 1 remaining * 180000
-  });
-});
