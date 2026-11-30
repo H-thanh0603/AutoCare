@@ -637,6 +637,571 @@ async function main(): Promise<void> {
   });
 
   /* ---------------------------------------------------------------- */
+  /* Order 3: Toyota Vios - Đang sửa chữa (IN_PROGRESS)               */
+  /* ---------------------------------------------------------------- */
+
+  const ro3 = await prisma.repairOrder.create({
+    data: {
+      garageId: garage.id,
+      code: "RO-2026-0003",
+      vehicleId: vios.id,
+      customerId: customer1.id,
+      status: "IN_PROGRESS",
+      receivedAt: daysAgo(1),
+      mileageKm: 64_500,
+      fuelLevel: 45,
+      initialNote: "Thay má phanh trước và lọc dầu định kỳ 65.000km.",
+      advisorId: receptionist.id,
+    },
+  });
+
+  const quotation3 = await prisma.quotation.create({
+    data: {
+      garageId: garage.id,
+      repairOrderId: ro3.id,
+      versionNo: 1,
+      status: "APPROVED",
+      note: "Báo giá thay má phanh trước và lọc dầu Toyota.",
+      validUntil: daysFromNow(10),
+      sentAt: daysAgo(1),
+      decidedAt: daysAgo(1),
+      totalAmount: 1_020_000,
+      createdById: receptionist.id,
+      items: {
+        create: [
+          { type: "SERVICE", serviceId: services[3].id, description: "Thay má phanh trước Toyota Vios", quantity: 1, unitPrice: 450_000, totalAmount: 450_000, status: "APPROVED", sortOrder: 1 },
+          { type: "PART", partId: parts[5].id, description: "Má phanh trước Toyota Vios", quantity: 1, unitPrice: 720_000, totalAmount: 720_000, status: "APPROVED", sortOrder: 2 },
+        ],
+      },
+    },
+    include: { items: true },
+  });
+
+  const workTask3_1 = await prisma.workTask.create({
+    data: {
+      garageId: garage.id,
+      repairOrderId: ro3.id,
+      quotationItemId: quotation3.items[0].id,
+      title: "Thay má phanh trước",
+      description: "Tháo bánh trước, thay má phanh Brembo Ceramic, kiểm tra đĩa phanh.",
+      status: "IN_PROGRESS",
+      assignedToId: technician2.id,
+      estimatedMinutes: 60,
+      startedAt: daysAgo(0),
+    },
+  });
+
+  const workTask3_2 = await prisma.workTask.create({
+    data: {
+      garageId: garage.id,
+      repairOrderId: ro3.id,
+      quotationItemId: quotation3.items[1].id,
+      title: "Thay lọc dầu động cơ",
+      description: "Tháo lọc cũ, thay lọc dầu Toyota chính hãng, nạp dầu mới.",
+      status: "NOT_STARTED",
+      assignedToId: technician2.id,
+      estimatedMinutes: 30,
+    },
+  });
+
+  await prisma.workLog.createMany({
+    data: [
+      { workTaskId: workTask3_1.id, userId: technician2.id, note: "Bắt đầu tháo bánh trước bên trái.", minutesSpent: 15 },
+      { workTaskId: workTask3_1.id, userId: technician2.id, note: "Tháo xong má phanh cũ, đang vệ sinh cụm phanh.", minutesSpent: 20 },
+    ],
+  });
+
+  await prisma.inspection.create({
+    data: {
+      garageId: garage.id,
+      repairOrderId: ro3.id,
+      inspectorId: technician1.id,
+      summary: "Kiểm tra tổng quát phanh trước và hệ thống lái.",
+      startedAt: daysAgo(1),
+      completedAt: daysAgo(1),
+      items: {
+        create: [
+          { category: "Phanh", name: "Má phanh trước trái", severity: "ATTENTION", finding: "Mòn còn 2.8mm (ngưỡng an toàn 3mm).", recommendation: "Thay ngay để đảm bảo an toàn.", sortOrder: 1 },
+          { category: "Phanh", name: "Má phanh trước phải", severity: "ATTENTION", finding: "Mòn còn 3.0mm.", recommendation: "Thay cùng bên trái.", sortOrder: 2 },
+          { category: "Phanh", name: "Đĩa phanh trước", severity: "OK", finding: "Độ dày 22mm, không cong vênh.", sortOrder: 3 },
+          { category: "Lốp", name: "Lốp trước trái", severity: "OK", finding: "Độ sâu gờ lốp 5.2mm.", sortOrder: 4 },
+          { category: "Lốp", name: "Lốp trước phải", severity: "OK", finding: "Độ sâu gờ lốp 5.0mm.", sortOrder: 5 },
+        ],
+      },
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Order 4: Mazda CX-5 - Đang kiểm tra (INSPECTING)                 */
+  /* ---------------------------------------------------------------- */
+
+  const ro4 = await prisma.repairOrder.create({
+    data: {
+      garageId: garage.id,
+      code: "RO-2026-0004",
+      vehicleId: cx5.id,
+      customerId: customer2.id,
+      status: "INSPECTING",
+      receivedAt: daysAgo(0),
+      mileageKm: 41_200,
+      fuelLevel: 60,
+      initialNote: "Điều hòa lạnh yếu, cần kiểm tra hệ thống ga và dàn nóng.",
+      advisorId: receptionist.id,
+    },
+  });
+
+  await prisma.inspection.create({
+    data: {
+      garageId: garage.id,
+      repairOrderId: ro4.id,
+      inspectorId: technician1.id,
+      summary: "Kiểm tra hệ thống điều hòa Mazda CX-5.",
+      startedAt: daysAgo(0),
+      items: {
+        create: [
+          { category: "Điều hòa", name: "Áp suất ga thấp", severity: "URGENT", finding: "Áp suất hút 15 PSI (chuẩn 25-30 PSI).", recommendation: "Kiểm tra rò rỉ ga, có thể cần hàn lốp.", sortOrder: 1 },
+          { category: "Điều hòa", name: "Dàn nóng", severity: "ATTENTION", finding: "Bụi bẩn nhiều, giảm hiệu suất trao đổi nhiệt.", recommendation: "Vệ sinh dàn nóng bằng nước áp lực.", sortOrder: 2 },
+          { category: "Điều hòa", name: "Máy nén", severity: "OK", finding: "Máy nén hoạt động ổn định, không có tiếng kêu lạ.", sortOrder: 3 },
+        ],
+      },
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Order 5: VinFast VF8 - Sẵn sàng bàn giao (READY_FOR_DELIVERY)   */
+  /* ---------------------------------------------------------------- */
+
+  const ro5 = await prisma.repairOrder.create({
+    data: {
+      garageId: garage.id,
+      code: "RO-2026-0005",
+      vehicleId: vf8.id,
+      customerId: customer3.id,
+      status: "READY_FOR_DELIVERY",
+      receivedAt: daysAgo(2),
+      mileageKm: 22_000,
+      fuelLevel: 85,
+      initialNote: "Cập nhật phần mềm hệ thống và kiểm tra pin cao áp.",
+      advisorId: receptionist.id,
+      completedAt: daysAgo(0),
+    },
+  });
+
+  const quotation5 = await prisma.quotation.create({
+    data: {
+      garageId: garage.id,
+      repairOrderId: ro5.id,
+      versionNo: 1,
+      status: "APPROVED",
+      note: "Cập nhật firmware pin và kiểm tra SOH pin cao áp.",
+      validUntil: daysFromNow(7),
+      sentAt: daysAgo(2),
+      decidedAt: daysAgo(2),
+      totalAmount: 0,
+      createdById: receptionist.id,
+      items: {
+        create: [
+          { type: "SERVICE", serviceId: services[0].id, description: "Cập nhật phần mềm VinFast VF8 v2.5", quantity: 1, unitPrice: 0, totalAmount: 0, status: "APPROVED", sortOrder: 1 },
+          { type: "SERVICE", serviceId: services[0].id, description: "Kiểm tra pin cao áp SOH", quantity: 1, unitPrice: 0, totalAmount: 0, status: "APPROVED", sortOrder: 2 },
+        ],
+      },
+    },
+    include: { items: true },
+  });
+
+  await prisma.workTask.create({
+    data: {
+      garageId: garage.id,
+      repairOrderId: ro5.id,
+      title: "Cập nhật phần mềm hệ thống",
+      description: "Cập nhật firmware pin cao áp và hệ thống điều khiển trung tâm.",
+      status: "COMPLETED",
+      assignedToId: technician1.id,
+      estimatedMinutes: 120,
+      startedAt: daysAgo(1),
+      completedAt: daysAgo(0),
+    },
+  });
+
+  await prisma.inspection.create({
+    data: {
+      garageId: garage.id,
+      repairOrderId: ro5.id,
+      inspectorId: technician1.id,
+      summary: "Kiểm tra tổng quát pin cao áp VinFast VF8.",
+      startedAt: daysAgo(2),
+      completedAt: daysAgo(1),
+      items: {
+        create: [
+          { category: "Pin cao áp", name: "SOH Pin", severity: "OK", finding: "SOH 99%, tất cả cell cân bằng.", sortOrder: 1 },
+          { category: "Pin cao áp", name: "Nhiệt độ pin", severity: "OK", finding: "Nhiệt độ 25°C, quạt làm mát hoạt động.", sortOrder: 2 },
+          { category: "Phanh tái sinh", name: "Hệ thống phanh tái sinh", severity: "OK", finding: "Phản hồi phanh tái sinh mượt mà.", sortOrder: 3 },
+        ],
+      },
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Order 6: Ford Ranger - Đã hủy (CANCELLED)                       */
+  /* ---------------------------------------------------------------- */
+
+  const ro6 = await prisma.repairOrder.create({
+    data: {
+      garageId: garage.id,
+      code: "RO-2026-0006",
+      vehicleId: ranger.id,
+      customerId: customer3.id,
+      status: "CANCELLED",
+      receivedAt: daysAgo(5),
+      mileageKm: 52_000,
+      fuelLevel: 70,
+      initialNote: "Thay lốp xe và cân chỉnh góc đặt bánh.",
+      advisorId: receptionist.id,
+      cancelledAt: daysAgo(4),
+      cancelReason: "Khách hàng thay đổi lịch, muốn hoãn sang tháng sau.",
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Orders 7 & 8: Historical completed orders                        */
+  /* ---------------------------------------------------------------- */
+
+  const ro7 = await prisma.repairOrder.create({
+    data: {
+      garageId: garage.id,
+      code: "RO-2026-0007",
+      vehicleId: merc.id,
+      customerId: customer1.id,
+      status: "COMPLETED",
+      receivedAt: daysAgo(60),
+      mileageKm: 15_000,
+      fuelLevel: 80,
+      initialNote: "Bảo dưỡng định kỳ Cấp A lần đầu.",
+      advisorId: receptionist.id,
+      completedAt: daysAgo(59),
+      deliveredAt: daysAgo(59),
+    },
+  });
+
+  const invoice7 = await prisma.invoice.create({
+    data: {
+      garageId: garage.id,
+      code: "INV-2026-0007",
+      repairOrderId: ro7.id,
+      customerId: customer1.id,
+      status: "PAID",
+      subtotal: 850_000,
+      taxAmount: 68_000,
+      totalAmount: 918_000,
+      paidAmount: 918_000,
+      issuedAt: daysAgo(59),
+      dueAt: daysAgo(59),
+      createdById: cashier.id,
+      items: {
+        create: [
+          { description: "Bảo dưỡng định kỳ 10.000 km", quantity: 1, unitPrice: 850_000, totalAmount: 850_000, sortOrder: 1 },
+        ],
+      },
+      payments: {
+        create: {
+          garageId: garage.id,
+          type: "PAYMENT",
+          method: "CASH",
+          amount: 918_000,
+          paidAt: daysAgo(59),
+          receivedById: cashier.id,
+        },
+      },
+    },
+  });
+
+  const ro8 = await prisma.repairOrder.create({
+    data: {
+      garageId: garage.id,
+      code: "RO-2026-0008",
+      vehicleId: porsche.id,
+      customerId: customer2.id,
+      status: "COMPLETED",
+      receivedAt: daysAgo(90),
+      mileageKm: 10_000,
+      fuelLevel: 50,
+      initialNote: "Bảo dưỡng định kỳ 10.000km lần đầu.",
+      advisorId: receptionist.id,
+      completedAt: daysAgo(89),
+      deliveredAt: daysAgo(89),
+    },
+  });
+
+  const invoice8 = await prisma.invoice.create({
+    data: {
+      garageId: garage.id,
+      code: "INV-2026-0008",
+      repairOrderId: ro8.id,
+      customerId: customer2.id,
+      status: "PAID",
+      subtotal: 2_500_000,
+      taxAmount: 200_000,
+      totalAmount: 2_700_000,
+      paidAmount: 2_700_000,
+      issuedAt: daysAgo(89),
+      dueAt: daysAgo(89),
+      createdById: cashier.id,
+      items: {
+        create: [
+          { description: "Bảo dưỡng định kỳ 10.000 km Porsche", quantity: 1, unitPrice: 1_200_000, totalAmount: 1_200_000, sortOrder: 1 },
+          { description: "Dầu động cơ Mobil 1 ESP 0W-40 (5L)", quantity: 1, unitPrice: 1_300_000, totalAmount: 1_300_000, sortOrder: 2 },
+        ],
+      },
+      payments: {
+        create: {
+          garageId: garage.id,
+          type: "PAYMENT",
+          method: "CARD",
+          amount: 2_700_000,
+          paidAt: daysAgo(89),
+          receivedById: cashier.id,
+        },
+      },
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Invoice 9: Porsche - Đã phát hành, chờ thanh toán (ISSUED)       */
+  /* ---------------------------------------------------------------- */
+
+  const invoice9 = await prisma.invoice.create({
+    data: {
+      garageId: garage.id,
+      code: "INV-2026-0009",
+      repairOrderId: ro2.id,
+      customerId: customer2.id,
+      status: "ISSUED",
+      subtotal: 3_250_000,
+      taxAmount: 260_000,
+      totalAmount: 3_510_000,
+      paidAmount: 0,
+      issuedAt: daysAgo(0),
+      dueAt: daysFromNow(7),
+      createdById: cashier.id,
+      items: {
+        create: [
+          { description: "Bảo dưỡng định kỳ 20.000 km", quantity: 1, unitPrice: 850_000, totalAmount: 850_000, sortOrder: 1 },
+          { description: "Dầu động cơ Mobil 1 ESP 0W-40 (5L)", quantity: 1, unitPrice: 1_650_000, totalAmount: 1_650_000, sortOrder: 2 },
+          { description: "Cân chỉnh góc đặt bánh xe 3D Laser Hunter", quantity: 1, unitPrice: 450_000, totalAmount: 450_000, sortOrder: 3 },
+          { description: "Khử khuẩn Ozone Nano Bạc khoang nội thất", quantity: 1, unitPrice: 300_000, totalAmount: 300_000, sortOrder: 4 },
+        ],
+      },
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Invoice 10: Mazda CX-5 - Thanh toán một phần (PARTIALLY_PAID)    */
+  /* ---------------------------------------------------------------- */
+
+  const invoice10 = await prisma.invoice.create({
+    data: {
+      garageId: garage.id,
+      code: "INV-2026-0010",
+      repairOrderId: ro4.id,
+      customerId: customer2.id,
+      status: "PARTIALLY_PAID",
+      subtotal: 1_800_000,
+      taxAmount: 144_000,
+      totalAmount: 1_944_000,
+      paidAmount: 1_000_000,
+      issuedAt: daysAgo(0),
+      dueAt: daysFromNow(14),
+      createdById: cashier.id,
+      items: {
+        create: [
+          { description: "Nạp ga điều hòa R134a", quantity: 1, unitPrice: 600_000, totalAmount: 600_000, sortOrder: 1 },
+          { description: "Vệ sinh dàn nóng điều hòa", quantity: 1, unitPrice: 400_000, totalAmount: 400_000, sortOrder: 2 },
+          { description: "Kiểm tra rò rỉ ga", quantity: 1, unitPrice: 300_000, totalAmount: 300_000, sortOrder: 3 },
+          { description: "Phụ tùng linh kiện (ống dẫn ga, gioăng)", quantity: 1, unitPrice: 500_000, totalAmount: 500_000, sortOrder: 4 },
+        ],
+      },
+      payments: {
+        create: {
+          garageId: garage.id,
+          type: "DEPOSIT",
+          method: "BANK_TRANSFER",
+          amount: 1_000_000,
+          paidAt: daysAgo(0),
+          reference: "VCB-TM-MAI-CX5-41200",
+          receivedById: cashier.id,
+        },
+      },
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Warranty Records                                                 */
+  /* ---------------------------------------------------------------- */
+
+  await prisma.warranty.createMany({
+    data: [
+      {
+        vehicleId: merc.id,
+        garageId: garage.id,
+        name: "Bảo hành chính hãng Mercedes-Benz",
+        terms: "Bảo hành 3 năm hoặc 100.000km (tùy điều kiện nào đến trước).",
+        startsAt: daysAgo(600),
+        expiresAt: daysFromNow(500),
+        mileageLimitKm: 100_000,
+        isActive: true,
+      },
+      {
+        vehicleId: merc.id,
+        garageId: garage.id,
+        repairOrderId: ro1.id,
+        name: "Bảo hành thay dầu Mobil 1 ESP 0W-40",
+        terms: "Đảm bảo hiệu suất 10.000km hoặc 6 tháng.",
+        startsAt: daysAgo(2),
+        expiresAt: monthsFromNow(6),
+        mileageLimitKm: 38_500,
+        isActive: true,
+      },
+      {
+        vehicleId: porsche.id,
+        garageId: garage.id,
+        name: "Bảo hành chính hãng Porsche",
+        terms: "Bảo hành 4 năm hoặc 120.000km.",
+        startsAt: daysAgo(350),
+        expiresAt: daysFromNow(1100),
+        mileageLimitKm: 120_000,
+        isActive: true,
+      },
+      {
+        vehicleId: vf8.id,
+        garageId: garage.id,
+        name: "Bảo hành pin cao áp VinFast",
+        terms: "Bảo hành pin 10 năm hoặc 200.000km.",
+        startsAt: daysAgo(280),
+        expiresAt: daysFromNow(3370),
+        mileageLimitKm: 200_000,
+        isActive: true,
+      },
+      {
+        vehicleId: ranger.id,
+        garageId: garage.id,
+        name: "Bảo hành chính hãng Ford",
+        terms: "Bảo hành 3 năm hoặc 100.000km.",
+        startsAt: daysAgo(500),
+        expiresAt: daysFromNow(600),
+        mileageLimitKm: 100_000,
+        isActive: true,
+      },
+    ],
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Maintenance Records                                              */
+  /* ---------------------------------------------------------------- */
+
+  await prisma.maintenanceRecord.createMany({
+    data: [
+      {
+        vehicleId: merc.id,
+        garageId: garage.id,
+        repairOrderId: ro7.id,
+        title: "Bảo dưỡng Cấp A lần đầu",
+        description: "Thay dầu Castrol 5W-30, lọc dầu, kiểm tra toàn bộ hệ thống.",
+        performedAt: daysAgo(59),
+        mileageKm: 15_000,
+        nextDueDate: daysAgo(2),
+        nextDueMileageKm: 25_000,
+      },
+      {
+        vehicleId: porsche.id,
+        garageId: garage.id,
+        repairOrderId: ro8.id,
+        title: "Bảo dưỡng định kỳ 10.000km Porsche",
+        description: "Thay dầu Mobil 1 0W-40, lọc dầu, kiểm tra phanh và lốp.",
+        performedAt: daysAgo(89),
+        mileageKm: 10_000,
+        nextDueDate: daysAgo(1),
+        nextDueMileageKm: 20_000,
+      },
+      {
+        vehicleId: vios.id,
+        garageId: garage.id,
+        title: "Bảo dưỡng định kỳ 50.000km",
+        description: "Thay dầu nhớt, lọc gió, kiểm tra hệ thống phanh.",
+        performedAt: daysAgo(210),
+        mileageKm: 50_000,
+        nextDueDate: daysAgo(3),
+        nextDueMileageKm: 60_000,
+      },
+    ],
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Vehicle Timeline Events                                          */
+  /* ---------------------------------------------------------------- */
+
+  await prisma.vehicleTimelineEvent.createMany({
+    data: [
+      {
+        vehicleId: merc.id,
+        garageId: garage.id,
+        type: "MAINTENANCE",
+        source: "VERIFIED_GARAGE_RECORD",
+        title: "Bảo dưỡng Cấp A lần đầu",
+        description: "Thay dầu Castrol 5W-30, lọc dầu, kiểm tra hệ thống.",
+        occurredAt: daysAgo(59),
+        mileageKm: 15_000,
+        repairOrderId: ro7.id,
+        createdById: technician1.id,
+      },
+      {
+        vehicleId: porsche.id,
+        garageId: garage.id,
+        type: "MAINTENANCE",
+        source: "VERIFIED_GARAGE_RECORD",
+        title: "Bảo dưỡng định kỳ 10.000km",
+        description: "Thay dầu Mobil 1 0W-40, lọc dầu, kiểm tra phanh.",
+        occurredAt: daysAgo(89),
+        mileageKm: 10_000,
+        repairOrderId: ro8.id,
+        createdById: technician1.id,
+      },
+      {
+        vehicleId: vios.id,
+        garageId: garage.id,
+        type: "OIL_CHANGE",
+        source: "VERIFIED_GARAGE_RECORD",
+        title: "Thay dầu nhớt 50.000km",
+        description: "Thay dầu nhớt và lọc dầu định kỳ.",
+        occurredAt: daysAgo(210),
+        mileageKm: 50_000,
+        createdById: technician2.id,
+      },
+      {
+        vehicleId: ranger.id,
+        garageId: garage.id,
+        type: "MILEAGE_UPDATE",
+        source: "OWNER_PROVIDED_RECORD",
+        title: "Cập nhật số kilomet",
+        description: "Khách hàng cập nhật số kilomet thực tế.",
+        occurredAt: daysAgo(4),
+        mileageKm: 52_000,
+      },
+      {
+        vehicleId: vf8.id,
+        garageId: garage.id,
+        type: "MAINTENANCE",
+        source: "VERIFIED_GARAGE_RECORD",
+        title: "Cập nhật phần mềm hệ thống",
+        description: "Cập nhật firmware pin cao áp và hệ thống điều khiển.",
+        occurredAt: daysAgo(0),
+        mileageKm: 22_000,
+        repairOrderId: ro5.id,
+        createdById: technician1.id,
+      },
+    ],
+  });
+
+  /* ---------------------------------------------------------------- */
   /* Upcoming Appointments                                            */
   /* ---------------------------------------------------------------- */
 
@@ -667,6 +1232,157 @@ async function main(): Promise<void> {
     },
   });
 
+  await prisma.appointment.create({
+    data: {
+      garageId: garage.id,
+      customerId: customer2.id,
+      vehicleId: cx5.id,
+      status: "CONFIRMED",
+      scheduledAt: daysFromNow(3),
+      endsAt: new Date(daysFromNow(3).getTime() + 90 * 60 * 1000),
+      serviceRequest: "Sửa chữa điều hòa và nội soi vệ sinh dàn lạnh.",
+      createdById: khach2User.id,
+      confirmedById: receptionist.id,
+    },
+  });
+
+  await prisma.appointment.create({
+    data: {
+      garageId: garage.id,
+      customerId: customer1.id,
+      vehicleId: merc.id,
+      status: "PENDING",
+      scheduledAt: daysFromNow(7),
+      endsAt: new Date(daysFromNow(7).getTime() + 60 * 60 * 1000),
+      serviceRequest: "Kiểm tra tổng quát trước khi hết hạn bảo hành.",
+      createdById: khach1User.id,
+    },
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Notifications                                                    */
+  /* ---------------------------------------------------------------- */
+
+  await prisma.notification.createMany({
+    data: [
+      {
+        userId: khach1User.id,
+        garageId: garage.id,
+        type: "APPOINTMENT",
+        title: "Xác nhận lịch hẹn bảo dưỡng Toyota Vios",
+        body: "Lịch hẹn bảo dưỡng Toyota Vios (30G-123.45) đã được xác nhận vào ngày mai lúc 08:00.",
+        data: { href: "/tai-khoan/lich-hen" },
+      },
+      {
+        userId: khach2User.id,
+        garageId: garage.id,
+        type: "QUOTATION",
+        title: "Báo giá mới cho Mazda CX-5 (30K-678.90)",
+        body: "Gara AutoCare đã lập báo giá sửa chữa điều hòa cho xe Mazda CX-5 của bạn.",
+        data: { href: `/tai-khoan/bao-gia/${quotation3.id}` },
+      },
+      {
+        userId: khach3User.id,
+        garageId: garage.id,
+        type: "REPAIR_PROGRESS",
+        title: "Xe VinFast VF8 đã sẵn sàng nhận",
+        body: "VinFast VF8 (30F-777.88) đã hoàn thành cập nhật phần mềm, mời bạn đến nhận xe.",
+        data: { href: "/tai-khoan/lenh-sua-chua" },
+      },
+      {
+        userId: khach3User.id,
+        garageId: garage.id,
+        type: "INVOICE",
+        title: "Hóa đơn dịch vụ VF8 đã phát hành",
+        body: "Hóa đơn INV-2026-0005 cho dịch vụ cập nhật phần mềm VF8 đã được phát hành.",
+        data: { href: "/tai-khoan/hoa-don" },
+      },
+      {
+        userId: manager.id,
+        garageId: garage.id,
+        type: "SYSTEM",
+        title: "Báo cáo doanh thu tuần",
+        body: "Tổng doanh thu tuần này: 12.500.000 VNĐ. 5 lệnh sửa chữa hoàn thành.",
+        data: { href: "/tai-chinh" },
+      },
+      {
+        userId: receptionist.id,
+        garageId: garage.id,
+        type: "APPOINTMENT",
+        title: "Lịch hẹn mới từ khách hàng",
+        body: "Anh Lê Hoàng Nam vừa đặt lịch bảo dưỡng Ford Ranger vào ngày mai.",
+        data: { href: "/lich-hen" },
+      },
+      {
+        userId: technician1.id,
+        garageId: garage.id,
+        type: "REPAIR_PROGRESS",
+        title: "Nhiệm vụ mới: Cập nhật phần mềm VF8",
+        body: "Bạn được giao cập nhật phần mềm VinFast VF8 (RO-2026-0005).",
+        data: { href: "/cong-viec" },
+      },
+    ],
+  });
+
+  /* ---------------------------------------------------------------- */
+  /* Audit Logs                                                       */
+  /* ---------------------------------------------------------------- */
+
+  await prisma.auditLog.createMany({
+    data: [
+      {
+        garageId: garage.id,
+        actorUserId: receptionist.id,
+        action: "CREATE",
+        entityType: "RepairOrder",
+        entityId: ro1.id,
+        after: { code: "RO-2026-0001", status: "RECEIVED", vehicleId: merc.id },
+      },
+      {
+        garageId: garage.id,
+        actorUserId: receptionist.id,
+        action: "UPDATE_STATUS",
+        entityType: "RepairOrder",
+        entityId: ro1.id,
+        before: { status: "RECEIVED" },
+        after: { status: "COMPLETED" },
+      },
+      {
+        garageId: garage.id,
+        actorUserId: cashier.id,
+        action: "CREATE",
+        entityType: "Invoice",
+        entityId: invoice1.id,
+        after: { code: "INV-2026-0001", totalAmount: Math.round(totalRo1 * 1.08), status: "PAID" },
+      },
+      {
+        garageId: garage.id,
+        actorUserId: receptionist.id,
+        action: "CREATE",
+        entityType: "RepairOrder",
+        entityId: ro2.id,
+        after: { code: "RO-2026-0002", status: "RECEIVED", vehicleId: porsche.id },
+      },
+      {
+        garageId: garage.id,
+        actorUserId: technician1.id,
+        action: "UPDATE_STATUS",
+        entityType: "WorkTask",
+        entityId: workTask3_1.id,
+        before: { status: "NOT_STARTED" },
+        after: { status: "IN_PROGRESS" },
+      },
+      {
+        garageId: garage.id,
+        actorUserId: technician2.id,
+        action: "ADD_NOTE",
+        entityType: "WorkLog",
+        entityId: "log-1",
+        after: { note: "Bắt đầu tháo bánh trước bên trái.", minutesSpent: 15 },
+      },
+    ],
+  });
+
   console.log("==================================================");
   console.log("✅ SEED DỮ LIỆU DEMO THÀNH CÔNG RỰC RỠ!");
   console.log("==================================================");
@@ -682,6 +1398,18 @@ async function main(): Promise<void> {
   console.log("   - Lễ tân tiếp nhận: letan@garathanhdat.vn");
   console.log("   - Kỹ thuật trưởng: kythuat1@garathanhdat.vn");
   console.log("   - Kế toán thu ngân: thungan@garathanhdat.vn");
+  console.log("--------------------------------------------------");
+  console.log("📊 DỮ LIỆU ĐÃ TẠO:");
+  console.log("   - 2 gara (Long Biên & Cầu Giấy)");
+  console.log("   - 7 tài khoản nhân viên + 3 tài khoản khách hàng");
+  console.log("   - 6 xe ô tô (Mercedes, Toyota, Porsche, Mazda, Ford, VinFast)");
+  console.log("   - 8 lệnh sửa chữa ở các trạng thái khác nhau");
+  console.log("   - 10 hóa đơn (PAID, ISSUED, PARTIALLY_PAID)");
+  console.log("   - 5 bảo hành chính hãng");
+  console.log("   - 8 lịch hẹn (CONFIRMED, PENDING)");
+  console.log("   - 7 thông báo hệ thống");
+  console.log("   - 6 nhật ký kiểm tra (audit logs)");
+  console.log("   - Dữ liệu kiểm tra xe, công việc, sự kiện dòng thời gian");
   console.log("==================================================");
 }
 

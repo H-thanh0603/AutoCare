@@ -8,6 +8,7 @@
 
 import {
   Banknote,
+  BarChart3,
   Calendar,
   Car,
   Gauge,
@@ -70,6 +71,7 @@ export const DASHBOARD_NAV: readonly NavItem[] = [
     permission: "inventory:read",
   },
   { href: "/hoa-don", label: "Hóa đơn", icon: Banknote, permission: "invoice:read" },
+  { href: "/tai-chinh", label: "Tài chính", icon: BarChart3, permission: "report:read" },
   {
     href: "/cai-dat",
     label: "Cài đặt",

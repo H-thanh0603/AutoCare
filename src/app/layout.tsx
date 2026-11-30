@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, JetBrains_Mono } from "next/font/google";
 import { Suspense } from "react";
 
@@ -6,6 +6,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { PostHogProvider, PostHogPageView } from "@/components/providers/posthog-provider";
 
 import "./globals.css";
+import { ServiceWorkerRegister } from "./sw-register";
 
 const sans = Be_Vietnam_Pro({
   variable: "--font-sans",
@@ -27,6 +28,20 @@ export const metadata: Metadata = {
   },
   description:
     "AutoCare giúp gara quản lý toàn bộ quy trình từ lịch hẹn, báo giá, sửa chữa đến bảo hành, đồng thời lưu hồ sơ sức khỏe điện tử cho từng xe.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "AutoCare",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#2563eb",
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
 };
 
 export default function RootLayout({
@@ -45,6 +60,7 @@ export default function RootLayout({
             <PostHogPageView />
           </Suspense>
           {children}
+          <ServiceWorkerRegister />
           <Toaster position="top-right" richColors />
         </PostHogProvider>
       </body>

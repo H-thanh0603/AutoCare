@@ -16,6 +16,7 @@ import { requireStaffPage } from "@/features/auth/guards";
 import { LogoutButton } from "@/features/auth/logout-button";
 import { garageRoleLabel, navFor } from "@/features/dashboard/nav";
 import { DashboardSidebar } from "@/features/dashboard/sidebar";
+import { MobileSidebar } from "@/components/mobile-sidebar";
 import { Badge } from "@/components/ui/badge";
 
 export default async function DashboardLayout({
@@ -31,6 +32,8 @@ export default async function DashboardLayout({
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="border-border/60 bg-background/80 sticky top-0 z-20 flex h-14 items-center gap-3 border-b px-4 backdrop-blur">
+        <MobileSidebar items={items} />
+
         <Link
           href="/bang-dieu-khien"
           className="flex items-center gap-2 font-semibold tracking-tight"
@@ -38,7 +41,7 @@ export default async function DashboardLayout({
           <span className="bg-primary text-primary-foreground grid size-7 place-items-center rounded-lg">
             <Car className="size-4" aria-hidden />
           </span>
-          AutoCare
+          <span className="hidden sm:inline">AutoCare</span>
         </Link>
 
         <span className="text-muted-foreground hidden text-sm sm:inline" aria-hidden>
@@ -53,7 +56,7 @@ export default async function DashboardLayout({
             <div className="text-sm font-medium">{user.name}</div>
             <div className="text-muted-foreground text-xs">{user.email}</div>
           </div>
-          <Badge variant="secondary">{garageRoleLabel(garageRole)}</Badge>
+          <Badge variant="secondary" className="hidden sm:inline-flex">{garageRoleLabel(garageRole)}</Badge>
           <LogoutButton />
         </div>
       </header>
@@ -64,7 +67,7 @@ export default async function DashboardLayout({
             <DashboardSidebar items={items} />
           </div>
         </aside>
-        <main className="min-w-0 flex-1 p-4 md:p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-3 sm:p-4 md:p-6">{children}</main>
       </div>
     </div>
   );

@@ -2,7 +2,7 @@
 -- independent, gap-free sequential numbers (VN accounting expectation).
 ALTER TABLE "repair_order_sequences" ADD COLUMN "docType" TEXT NOT NULL DEFAULT 'REPAIR_ORDER';
 
-DROP INDEX "repair_order_sequences_garageId_year_key";
+ALTER TABLE "repair_order_sequences" DROP CONSTRAINT "repair_order_sequences_garageId_year_key";
 CREATE UNIQUE INDEX "repair_order_sequences_garageId_year_docType_key"
   ON "repair_order_sequences"("garageId", "year", "docType");
 
