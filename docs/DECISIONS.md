@@ -109,3 +109,39 @@ khác được set trực tiếp field `status`.
 **Lý do**: Tập trung logic transition giúp unit test đầy đủ toàn bộ bảng chuyển trạng thái
 (`docs/WORKFLOWS.md`) ở một chỗ, tránh rải rác kiểm tra `if (status === ...)` khắp service/route,
 giảm rủi ro trạng thái không hợp lệ lọt qua do quên kiểm tra ở một nơi.
+
+## D9 — VNPay: txnRef unique toàn cục + IPN webhook là đường ghi nhận authoritative
+
+**Bối cảnh**: Audit 2026-08 (xem `docs/progress/SECURITY-AUDIT-2026-08.md`, C2) phát hiện callback
+VNPay resolve hóa đơn qua mã `INV-YYYY-NNNN` chỉ unique theo garage → thanh toán có thể ghi sang
+tenant khác; đồng thời không có IPN nên khách tắt trình duyệt là mất thanh toán.
+
+**Quyết định**: Bảng `vnpay_transactions` lưu `txnRef` unique toàn cục → (garage, invoice, amount)
+tạo TRƯỚC khi redirect; IPN webhook server-to-server là đường ghi nhận chính, return URL chỉ là UX;
+cả hai dùng chung `processVnpayCallback` với idempotency trong transaction + unique index DB trên
+payment reference.
+
+**Lý do**: Đúng khuyến nghị của VNPay (IPN mới là kênh tin cậy), chống replay ở tầng DB thay vì
+tin vào thứ tự đến của request, và loại trừ hoàn toàn ambiguity cross-tenant.
+
+## D10 — Nhắc bảo dưỡng deterministic, không gắn mác "AI"
+
+**Bối cảnh**: Job nhắc lịch cũ tự gọi là "AI projection" nhưng chỉ là hằng số 20km/ngày cho mọi xe.
+
+**Quyết định**: Nhắc theo `nextDueMileageKm`/`nextDueDate` thật trong `MaintenanceRecord`; tốc độ
+sử dụng ước lượng từ odometer history của chính xe (có guardrails miền hợp lý), fallback hằng số
+được ghi chú rõ. Không marketing là AI.
+
+**Lý do**: Đúng nguyên tắc "thuật toán truyền thống tốt hơn AI rỗng"; dữ liệu next-due đã được gara
+ghi lúc bàn giao xe — dùng nó mới là giá trị thật.
+
+## D11 — Không bao giờ auto-claim hồ sơ khách hàng khi đăng ký
+
+**Bối cảnh**: C1 — đăng ký bằng SĐT chưa xác thực chiếm được hồ sơ xe/hóa đơn của người khác ở mọi
+garage.
+
+**Quyết định**: Liên kết hồ sơ customer ↔ tài khoản portal CHỈ qua OTP xác thực SĐT
+(`phone-claim.ts`). Đăng ký mới không liên kết gì.
+
+**Lý do**: SĐT nhập lúc đăng ký là dữ liệu chưa xác thực; quyền sở hữu dữ liệu xe phải chứng minh
+được quyền kiểm soát kênh liên lạc đó.

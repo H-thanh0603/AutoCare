@@ -5,11 +5,7 @@
  * request context, and so the action stays a thin boundary.
  */
 
-import {
-  claimCustomerRecordsByPhone,
-  createCustomerUser,
-  findUserByEmail,
-} from "@/data/users";
+import { createCustomerUser, findUserByEmail } from "@/data/users";
 import { ValidationError } from "@/lib/errors";
 import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
@@ -23,7 +19,7 @@ export interface RegisterCustomerInput {
 
 export interface RegisterCustomerResult {
   userId: string;
-  /** How many existing garage customer records were linked to the new account. */
+  /** Always 0 at registration: linking requires the OTP-verified claim flow. */
   linkedCustomerRecords: number;
 }
 
@@ -58,13 +54,10 @@ export async function registerCustomer(
         tx,
       );
 
-      const linkedCustomerRecords = await claimCustomerRecordsByPhone(
-        user.id,
-        input.phone,
-        tx,
-      );
-
-      return { userId: user.id, linkedCustomerRecords };
+      // Customer records are NEVER linked at registration: an unverified
+      // phone number must not grant access to vehicles/invoices. Linking only
+      // happens through the OTP-verified flow in `phone-claim.ts`.
+      return { userId: user.id, linkedCustomerRecords: 0 };
     });
   } catch (error) {
     if (isUniqueViolation(error)) {

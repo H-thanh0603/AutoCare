@@ -5,7 +5,8 @@ import { AppError } from "@/lib/errors";
 import { assertRateLimit, getClientIp } from "@/lib/rate-limit";
 import { requireGarageScope, requirePermission } from "@/lib/rbac";
 import { vnpay } from "@/lib/vnpay";
-import { getInvoiceById, recordPayment } from "@/features/invoices/service";
+import { getInvoiceById } from "@/features/invoices/service";
+import { createVnpayTransaction } from "@/features/invoices/vnpay-service";
 
 export async function POST(request: Request) {
   try {
@@ -46,10 +47,19 @@ export async function POST(request: Request) {
     const origin = new URL(request.url).origin;
     const callbackReturnUrl = returnUrl || `${origin}/api/payment/vnpay/return`;
 
+    // Persist the session BEFORE sending the customer to VNPay: the callback
+    // resolves strictly through this globally unique reference, never through
+    // the per-garage invoice code (which collides across tenants).
+    const { txnRef } = await createVnpayTransaction({
+      garageId,
+      invoiceId: invoice.id,
+      amount: balance,
+    });
+
     const paymentUrl = vnpay.buildPaymentUrl({
       vnp_Amount: balance,
       vnp_IpAddr: clientIp,
-      vnp_TxnRef: `${invoice.code}-${Date.now()}`,
+      vnp_TxnRef: txnRef,
       vnp_OrderInfo: `Thanh toan hoa don ${invoice.code} - ${invoice.customer.name}`,
       vnp_OrderType: ProductCode.Other,
       vnp_ReturnUrl: callbackReturnUrl,

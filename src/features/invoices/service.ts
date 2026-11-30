@@ -35,7 +35,13 @@ export async function createInvoiceFromRepairOrder(input: {
       include: {
         customer: true,
         quotations: {
-          where: { status: { in: ["APPROVED", "PARTIALLY_APPROVED", "SENT"] } },
+          // Only bill items the customer actually approved (never SENT-but-
+          // undecided quotes), and only from the current version of each
+          // quotation lineage — superseded versions must not double-bill.
+          where: {
+            status: { in: ["APPROVED", "PARTIALLY_APPROVED"] },
+            supersededById: null,
+          },
           include: { items: { where: { status: "APPROVED" } } },
           orderBy: { versionNo: "desc" },
         },
@@ -62,11 +68,7 @@ export async function createInvoiceFromRepairOrder(input: {
       sourceQuotationItemId: string;
     }> = [];
 
-    const processedQuotationIds = new Set<string>();
     for (const q of order.quotations) {
-      if (processedQuotationIds.has(q.id)) continue;
-      processedQuotationIds.add(q.id);
-
       for (const item of q.items) {
         const itemTotal = item.quantity * item.unitPrice - item.discountAmount;
         lineItems.push({
@@ -257,30 +259,36 @@ export async function recordPayment(input: {
       throw new BusinessRuleError("Cần phát hành hóa đơn trước khi ghi nhận thanh toán.");
     }
 
-    // Serialize concurrent payments on this invoice row so read-compute-write
-    // below cannot lose updates (two cashiers recording payment at once).
+    // Serialize concurrent payments on this invoice row, then RE-READ the row
+    // inside the lock: the pre-lock snapshot is stale, and computing from it
+    // would lose updates when two cashiers record payment at the same time.
     await tx.$queryRaw`SELECT id FROM "invoices" WHERE id = ${invoice.id} FOR UPDATE`;
+    const locked = await tx.invoice.findUniqueOrThrow({ where: { id: invoice.id } });
 
-    let newPaidAmount = invoice.paidAmount;
+    if (locked.status === InvoiceStatus.CANCELLED || locked.status === InvoiceStatus.REFUNDED) {
+      throw new BusinessRuleError("Không thể ghi nhận thanh toán cho hóa đơn đã hủy hoặc đã hoàn tiền.");
+    }
+
+    let newPaidAmount = locked.paidAmount;
     if (type === PaymentType.PAYMENT || type === PaymentType.DEPOSIT) {
-      const remaining = subtractMoney(invoice.totalAmount, invoice.paidAmount);
+      const remaining = subtractMoney(locked.totalAmount, locked.paidAmount);
       if (amount > remaining) {
         throw new BusinessRuleError(
           `Số tiền vượt quá số dư còn lại của hóa đơn (còn ${remaining.toLocaleString("vi-VN")} ₫).`,
         );
       }
-      newPaidAmount = addMoney(invoice.paidAmount, amount);
+      newPaidAmount = addMoney(locked.paidAmount, amount);
     } else if (type === PaymentType.REFUND) {
-      if (amount > invoice.paidAmount) {
+      if (amount > locked.paidAmount) {
         throw new BusinessRuleError("Số tiền hoàn trả không được vượt quá số tiền đã thanh toán.");
       }
-      newPaidAmount = subtractMoney(invoice.paidAmount, amount);
+      newPaidAmount = subtractMoney(locked.paidAmount, amount);
     }
 
     const newStatus = deriveInvoiceStatus({
-      totalAmount: invoice.totalAmount,
+      totalAmount: locked.totalAmount,
       paidAmount: newPaidAmount,
-      current: invoice.status,
+      current: locked.status,
     });
 
     const payment = await tx.payment.create({

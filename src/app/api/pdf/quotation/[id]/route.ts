@@ -6,11 +6,7 @@ import { getSessionUser } from "@/lib/auth";
 import { AppError } from "@/lib/errors";
 import { assertRateLimit, getClientIp } from "@/lib/rate-limit";
 import { requireGarageScope, requirePermission } from "@/lib/rbac";
-
-// NOTE: this endpoint currently renders placeholder data (the Prisma lookup is
-// not wired yet). The authz below MUST stay — the moment a real quotation
-// lookup lands here, an unauthenticated route would become a cross-tenant IDOR
-// exposing customer names, plates and financials for enumerable ids.
+import { prisma } from "@/lib/prisma";
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -20,24 +16,46 @@ export async function GET(
     await assertRateLimit({ identifier: `pdf-quotation:${clientIp}`, maxRequests: 20, windowMs: 60_000 });
 
     const user = requirePermission(await getSessionUser(), "quotation:read");
-    requireGarageScope(user);
+    const { garageId } = requireGarageScope(user);
 
     const { id } = await params;
 
-    // TODO: Fetch quotation data from database using Prisma based on ID
-    // (must be scoped: findFirst({ where: { id, garageId } })).
-    // Dummy data for now
+    // Always scoped by garage: quotation ids are enumerable uuids, but the
+    // tenant filter is what makes this route safe against cross-garage IDOR.
+    const garage = await prisma.garage.findUnique({ where: { id: garageId }, select: { name: true } });
+
+    const record = await prisma.quotation.findFirst({
+      where: { id, garageId },
+      include: {
+        repairOrder: {
+          select: {
+            code: true,
+            customer: { select: { name: true } },
+            vehicle: { select: { licensePlate: true } },
+          },
+        },
+        items: { orderBy: { sortOrder: "asc" } },
+      },
+    });
+
+    if (!record) {
+      return NextResponse.json({ error: "Không tìm thấy báo giá." }, { status: 404 });
+    }
+
     const quotation: QuotationDocumentProps = {
-      quotationId: id,
-      customerName: "Nguyễn Văn Khách",
-      vehiclePlate: "51H-123.45",
-      date: new Date().toLocaleDateString("vi-VN"),
-      garageName: "AutoCare Premium",
-      items: [
-        { id: "1", name: "Thay dầu nhớt máy 4L", quantity: 1, unitPrice: 600000, total: 600000 },
-        { id: "2", name: "Bảo dưỡng cúp-lê phanh", quantity: 2, unitPrice: 350000, total: 700000 },
-      ],
-      totalAmount: 1300000,
+      quotationId: `${record.repairOrder.code}-V${record.versionNo}`,
+      customerName: record.repairOrder.customer.name,
+      vehiclePlate: record.repairOrder.vehicle.licensePlate,
+      date: record.createdAt.toLocaleDateString("vi-VN"),
+      garageName: garage?.name ?? "AutoCare",
+      items: record.items.map((item) => ({
+        id: item.id,
+        name: item.description,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        total: item.totalAmount,
+      })),
+      totalAmount: record.totalAmount,
     };
 
     const stream = await renderToStream(

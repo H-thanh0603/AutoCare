@@ -233,16 +233,16 @@ export default async function HomePage() {
                 {/* Hero Badges */}
                 <div className="pt-8 border-t border-slate-200 grid grid-cols-3 gap-4 text-center lg:text-left">
                   <div className="space-y-1">
-                    <p className="text-2xl sm:text-3xl font-black text-blue-600 font-mono">50.000+</p>
-                    <p className="text-xs text-slate-500 font-semibold">Chủ xe tin cậy</p>
+                    <p className="text-2xl sm:text-3xl font-black text-blue-600 font-mono">30+</p>
+                    <p className="text-xs text-slate-500 font-semibold">Hạng mục kiểm tra miễn phí</p>
                   </div>
                   <div className="space-y-1 border-x border-slate-200 px-4">
                     <p className="text-2xl sm:text-3xl font-black text-emerald-600 font-mono">100%</p>
                     <p className="text-xs text-slate-500 font-semibold">Báo giá trước khi sửa</p>
                   </div>
                   <div className="space-y-1">
-                    <p className="text-2xl sm:text-3xl font-black text-amber-500 font-mono">4.9 ★</p>
-                    <p className="text-xs text-slate-500 font-semibold">Đánh giá Google 5★</p>
+                    <p className="text-2xl sm:text-3xl font-black text-amber-500 font-mono">100%</p>
+                    <p className="text-xs text-slate-500 font-semibold">Minh bạch hình ảnh thực tế</p>
                   </div>
                 </div>
               </div>
@@ -423,10 +423,10 @@ export default async function HomePage() {
               Đánh Giá Từ Chủ Xe
             </span>
             <h2 id="reviews-heading" className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-900 tracking-tight">
-              Hơn 50.000+ Chủ Xe Đã Hài Lòng
+              Chủ Xe Nói Gì Về AutoCare
             </h2>
             <p className="text-slate-600 text-base">
-              Xem cảm nhận thực tế từ những người đã trải nghiệm hệ sinh thái AutoCare.
+              Trải nghiệm dịch vụ minh bạch: kiểm tra có hình ảnh, báo giá từng hạng mục, chỉ sửa khi bạn đồng ý.
             </p>
           </div>
 

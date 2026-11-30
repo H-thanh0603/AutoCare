@@ -729,6 +729,7 @@ model Invoice {
   customer    Customer      @relation(fields: [customerId], references: [id])
   items       InvoiceItem[]
   payments    Payment[]
+  vnpayTransactions VnpayTransaction[]
 
   @@unique([garageId, code])
   @@index([garageId, status])
@@ -904,6 +905,35 @@ model Media {
   @@index([repairOrderId])
   @@index([vehicleId])
   @@map("media")
+}
+
+/// A VNPay payment-session created for an invoice. The txnRef is globally
+/// unique (not the per-garage invoice code), so a gateway callback can be
+/// resolved to exactly one garage+invoice without ambiguity, and replayed or
+/// duplicate IPN/return calls stay idempotent.
+model VnpayTransaction {
+  id           String   @id @default(uuid())
+  garageId     String
+  invoiceId    String
+  /// Globally unique reference sent as vnp_TxnRef.
+  txnRef       String   @unique
+  /// Expected amount in VND (the invoice balance at creation time).
+  amount       Int
+  status       VnpayTransactionStatus @default(PENDING)
+  responseCode String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@index([invoiceId])
+  @@map("vnpay_transactions")
+}
+
+enum VnpayTransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
 }
 
 model Notification {

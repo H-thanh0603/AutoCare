@@ -1,84 +1,36 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { vnpay } from "@/lib/vnpay";
+
+import { processVnpayCallback } from "@/features/invoices/vnpay-service";
 
 /**
- * VNPay return URL — customer is redirected here after payment.
- *
- * We use vnpay.verifyReturnUrl() to verify the hash and extract result fields.
- * On success, record the payment and redirect to /hoa-don with success param.
+ * VNPay return URL — the customer's browser is redirected here after payment.
+ * This is a UX-only confirmation: the authoritative recording path is the IPN
+ * webhook (same processing logic), and both are idempotent, so it is safe for
+ * both of them to record — whichever arrives first wins, the other is a no-op.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const params = Object.fromEntries(url.searchParams.entries());
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const result = vnpay.verifyReturnUrl(params as any);
-
-  // Extract invoice code from vnp_TxnRef (format: "INV-YYYY-NNNN-timestamp")
-  const invoiceCode = result.vnp_TxnRef?.split("-").slice(0, 3).join("-");
-
-  const invoice = invoiceCode
-    ? await prisma.invoice.findFirst({
-        where: { code: invoiceCode },
-        select: { id: true, garageId: true, code: true, totalAmount: true, paidAmount: true, status: true },
-      })
-    : null;
-
-  if (!invoice) {
-    return NextResponse.redirect(new URL("/hoa-don?payment=error&reason=not-found", url.origin));
+  let outcome;
+  try {
+    outcome = await processVnpayCallback(params);
+  } catch (error) {
+    console.error("[VNPay return] processing error:", error);
+    return NextResponse.redirect(new URL("/hoa-don?payment=error&reason=processing", url.origin));
   }
 
-  if (!result.isVerified || !result.isSuccess) {
+  if (outcome.kind === "success") {
     return NextResponse.redirect(
-      new URL(`/hoa-don?payment=error&invoiceId=${invoice.id}&code=${result.vnp_ResponseCode}`, url.origin),
+      new URL(`/hoa-don?payment=success&invoiceId=${outcome.invoiceId}`, url.origin),
     );
   }
-
-  // Idempotency: skip if this transaction was already recorded
-  const txnRef = result.vnp_TxnRef;
-  const existingPayment = await prisma.payment.findFirst({
-    where: { invoiceId: invoice.id, reference: txnRef },
-  });
-
-  if (!existingPayment) {
-    // result.vnp_Amount is already divided by 100 by the library
-    const vnpAmount = Number(result.vnp_Amount);
-
-    await prisma.$transaction(async (tx) => {
-      const lockedInvoice = await tx.$queryRaw<{ paidAmount: number; totalAmount: number }[]>`
-        SELECT "paidAmount", "totalAmount" FROM "invoices"
-        WHERE id = ${invoice.id} FOR UPDATE
-      `;
-      const current = lockedInvoice[0];
-      if (!current) return;
-
-      const finalPaidAmount = Math.min(current.paidAmount + vnpAmount, current.totalAmount);
-      const isFullyPaid = finalPaidAmount >= current.totalAmount;
-
-      await tx.payment.create({
-        data: {
-          garageId: invoice.garageId,
-          invoiceId: invoice.id,
-          type: "PAYMENT",
-          method: "VNPAY",
-          amount: vnpAmount,
-          reference: txnRef,
-          note: `Thanh toan qua VNPay - ${result.vnp_BankCode ?? ""}`,
-        },
-      });
-
-      await tx.invoice.update({
-        where: { id: invoice.id },
-        data: {
-          paidAmount: finalPaidAmount,
-          status: isFullyPaid ? "PAID" : "PARTIALLY_PAID",
-        },
-      });
-    });
+  if (outcome.kind === "failed") {
+    return NextResponse.redirect(
+      new URL(`/hoa-don?payment=error&invoiceId=${outcome.invoiceId}&code=${outcome.responseCode}`, url.origin),
+    );
   }
-
   return NextResponse.redirect(
-    new URL(`/hoa-don?payment=success&invoiceId=${invoice.id}`, url.origin),
+    new URL(`/hoa-don?payment=error&reason=${outcome.reason}`, url.origin),
   );
 }

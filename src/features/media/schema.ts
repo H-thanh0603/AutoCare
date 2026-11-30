@@ -38,5 +38,13 @@ export function detectMediaKind(mimeType: string, bytes: Uint8Array): "IMAGE" | 
   if (!signature || signature.some((value, index) => bytes[index] !== value)) {
     throw new ValidationError("Nội dung tệp không khớp định dạng đã khai báo.");
   }
+  // RIFF is a container shared with WAV/AVI — a real WebP file carries the
+  // "WEBP" fourCC at bytes 8-11.
+  if (mimeType === "image/webp") {
+    const fourCC = [0x57, 0x45, 0x42, 0x50]; // "WEBP"
+    if (fourCC.some((value, index) => bytes[8 + index] !== value)) {
+      throw new ValidationError("Nội dung tệp không khớp định dạng đã khai báo.");
+    }
+  }
   return mimeType === "application/pdf" ? "DOCUMENT" : "IMAGE";
 }

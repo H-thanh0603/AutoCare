@@ -1,13 +1,71 @@
+/**
+ * Maintenance reminder generation.
+ *
+ * Replaces the earlier flat heuristic ("every car drives 20 km/day, service
+ * every 5,000 km") with reminders driven by the actual maintenance record:
+ * garages record `nextDueMileageKm` / `nextDueDate` when they finish a job, and
+ * each vehicle's usage rate is estimated from its own odometer history instead
+ * of a one-size-fits-all constant.
+ *
+ * Safety invariant: notifications are only ever created for a portal USER
+ * account. A customer record without a linked user must never be written into
+ * `Notification.userId` (the FK points at users, and the old fallback to the
+ * customer id crashed the whole job mid-run).
+ */
+
 import { prisma } from "@/lib/prisma";
 
 export interface ServiceReminderDTO {
   vehicleId: string;
   licensePlate: string;
-  ownerId: string | null;
+  ownerName: string | null;
+  hasPortalAccount: boolean;
   currentKm: number | null;
-  projectedKm: number;
-  daysUntilServiceDue: number;
+  dueMileageKm: number | null;
+  dueDate: Date | null;
+  /** Estimated km/day from this vehicle's own odometer history. */
+  usageKmPerDay: number;
+  daysUntilDue: number;
+  overdue: boolean;
   recommendation: string;
+}
+
+/** Fallback usage when a vehicle has insufficient odometer history. */
+const DEFAULT_USAGE_KM_PER_DAY = 20;
+/** Remind when due within this window (or overdue). */
+const REMIND_WINDOW_DAYS = 15;
+/** Also remind when fewer km than this remain, whatever the date estimate. */
+const REMIND_WINDOW_KM = 500;
+
+function startOfToday(): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/**
+ * Estimates km/day from the vehicle's own history: odometer delta between the
+ * last recorded service and the current reading, over elapsed days. Falls back
+ * to a conservative default when history is missing or implausible.
+ */
+function estimateUsageKmPerDay(input: {
+  currentKm: number | null;
+  lastServiceKm: number | null;
+  daysSinceLastService: number | null;
+}): number {
+  const { currentKm, lastServiceKm, daysSinceLastService } = input;
+  if (
+    currentKm != null &&
+    lastServiceKm != null &&
+    daysSinceLastService != null &&
+    daysSinceLastService >= 7 &&
+    currentKm > lastServiceKm
+  ) {
+    const rate = (currentKm - lastServiceKm) / daysSinceLastService;
+    // Guard against odometer noise: cap at a plausible daily range.
+    if (rate >= 1 && rate <= 500) return rate;
+  }
+  return DEFAULT_USAGE_KM_PER_DAY;
 }
 
 export async function generateVehicleServiceReminders(garageId: string): Promise<{
@@ -25,68 +83,123 @@ export async function generateVehicleServiceReminders(garageId: string): Promise
     include: {
       ownerships: {
         where: { isCurrent: true },
-        include: { customer: { select: { id: true, name: true, email: true, phone: true, userId: true } } },
+        include: { customer: { select: { id: true, name: true, userId: true } } },
       },
-      maintenance: { orderBy: { performedAt: "desc" }, take: 1 },
+      maintenance: {
+        where: { OR: [{ nextDueMileageKm: { not: null } }, { nextDueDate: { not: null } }] },
+        orderBy: { performedAt: "desc" },
+        take: 1,
+      },
     },
   });
 
+  const now = Date.now();
   const reminders: ServiceReminderDTO[] = [];
-  let notificationsCreated = 0;
 
   for (const v of vehicles) {
-    const ownerCustomer = v.ownerships[0]?.customer ?? null;
-    const targetUserId = ownerCustomer?.userId ?? ownerCustomer?.id ?? null;
+    const owner = v.ownerships[0]?.customer ?? null;
+    const record = v.maintenance[0] ?? null;
+    if (!record) continue; // no next-due information recorded yet — nothing to project
 
-    if (!targetUserId) continue;
+    const currentKm = v.currentKm ?? null;
+    const daysSinceService = Math.max(0, (now - record.performedAt.getTime()) / 86_400_000);
+    const usageKmPerDay = estimateUsageKmPerDay({
+      currentKm,
+      lastServiceKm: record.mileageKm,
+      daysSinceLastService: daysSinceService,
+    });
 
-    const lastKm = v.currentKm ?? 0;
+    // Candidate due-days from the mileage projection and/or the due date.
+    const candidates: number[] = [];
+    if (record.nextDueMileageKm != null && currentKm != null) {
+      const remainingKm = record.nextDueMileageKm - currentKm;
+      candidates.push(remainingKm / usageKmPerDay);
+    }
+    if (record.nextDueDate != null) {
+      candidates.push((record.nextDueDate.getTime() - now) / 86_400_000);
+    }
+    if (candidates.length === 0) continue;
 
-    // AI Projection: 20 km per day average usage
-    const dailyAverageKm = 20;
-    const targetKmInterval = 5000;
+    const daysUntilDue = Math.ceil(Math.min(...candidates));
+    const kmRemaining =
+      record.nextDueMileageKm != null && currentKm != null
+        ? record.nextDueMileageKm - currentKm
+        : null;
+    const overdue = daysUntilDue <= 0 || (kmRemaining != null && kmRemaining <= 0);
 
-    let targetDueKm = Math.ceil((lastKm + 1) / targetKmInterval) * targetKmInterval;
-    if (targetDueKm <= lastKm) targetDueKm += targetKmInterval;
+    const withinWindow =
+      overdue || daysUntilDue <= REMIND_WINDOW_DAYS || (kmRemaining != null && kmRemaining <= REMIND_WINDOW_KM);
+    if (!withinWindow) continue;
 
-    const remainingKm = targetDueKm - lastKm;
-    const daysUntilDue = Math.max(1, Math.round(remainingKm / dailyAverageKm));
+    const parts: string[] = [];
+    if (record.nextDueMileageKm != null) {
+      parts.push(`mốc ${record.nextDueMileageKm.toLocaleString("vi-VN")} km`);
+    }
+    if (record.nextDueDate != null) {
+      parts.push(`ngày ${record.nextDueDate.toLocaleDateString("vi-VN")}`);
+    }
 
-    // If service is due within 15 days or remaining km <= 500 km
-    if (daysUntilDue <= 15 || remainingKm <= 500) {
-      reminders.push({
-        vehicleId: v.id,
-        licensePlate: v.licensePlate,
-        ownerId: targetUserId,
-        currentKm: lastKm,
-        projectedKm: targetDueKm,
-        daysUntilServiceDue: daysUntilDue,
-        recommendation: `Bảo dưỡng định kỳ mốc ${targetDueKm.toLocaleString("vi-VN")} km (Còn ~${remainingKm} km / ${daysUntilDue} ngày).`,
-      });
+    reminders.push({
+      vehicleId: v.id,
+      licensePlate: v.licensePlate,
+      ownerName: owner?.name ?? null,
+      hasPortalAccount: Boolean(owner?.userId),
+      currentKm,
+      dueMileageKm: record.nextDueMileageKm,
+      dueDate: record.nextDueDate,
+      usageKmPerDay: Math.round(usageKmPerDay * 10) / 10,
+      daysUntilDue,
+      overdue,
+      recommendation: overdue
+        ? `Xe đã quá hạn bảo dưỡng (${parts.join(" / ")}).`
+        : `Sắp tới hạn bảo dưỡng ${parts.join(" / ")} — còn khoảng ${daysUntilDue} ngày.`,
+    });
+  }
 
-      // Create notification for vehicle owner if not created today
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
+  // Notify only owners with a linked portal account — never fall back to a
+  // customer id (wrong entity, FK violation). Dedupe in one query, insert in
+  // one batch, always with garageId for tenant-scoped auditing.
+  const targets = reminders
+    .map((r) => {
+      const v = vehicles.find((veh) => veh.id === r.vehicleId);
+      const userId = v?.ownerships[0]?.customer.userId ?? null;
+      return userId ? { reminder: r, userId } : null;
+    })
+    .filter((t): t is { reminder: ServiceReminderDTO; userId: string } => t !== null);
 
-      const existingNotification = await prisma.notification.findFirst({
-        where: {
-          userId: targetUserId,
-          createdAt: { gte: todayStart },
-          title: { contains: v.licensePlate },
-        },
-      });
+  let notificationsCreated = 0;
+  if (targets.length > 0) {
+    const todayStart = startOfToday();
+    const existingToday = await prisma.notification.findMany({
+      where: {
+        userId: { in: targets.map((t) => t.userId) },
+        createdAt: { gte: todayStart },
+        title: { contains: "Nhắc lịch bảo dưỡng" },
+      },
+      select: { userId: true, title: true },
+    });
+    const alreadyNotified = new Set(existingToday.map((n) => `${n.userId}:${n.title}`));
 
-      if (!existingNotification) {
-        await prisma.notification.create({
-          data: {
-            userId: targetUserId,
-            title: `🔔 Nhắc lịch bảo dưỡng xe ${v.licensePlate}`,
-            body: `Xe ${v.licensePlate} của bạn dự kiến sắp tới mốc bảo dưỡng ${targetDueKm.toLocaleString("vi-VN")} km (còn ~${daysUntilDue} ngày). Đặt lịch ngay trên AutoCare!`,
-            data: { href: "/tai-khoan/lich-hen/moi", vehicleId: v.id },
-          },
-        });
-        notificationsCreated++;
-      }
+    const rows = targets
+      .map(({ reminder, userId }) => {
+        const title = `Nhắc lịch bảo dưỡng xe ${reminder.licensePlate}`;
+        if (alreadyNotified.has(`${userId}:${title}`)) return null;
+        return {
+          userId,
+          garageId,
+          type: "MAINTENANCE_REMINDER" as const,
+          title,
+          body: reminder.overdue
+            ? `Xe ${reminder.licensePlate} của bạn đã quá hạn bảo dưỡng. Hãy đặt lịch sớm để đảm bảo an toàn.`
+            : `Xe ${reminder.licensePlate} của bạn sắp tới hạn bảo dưỡng (còn ~${reminder.daysUntilDue} ngày). Đặt lịch ngay trên AutoCare!`,
+          data: { href: "/tai-khoan/lich-hen/moi", vehicleId: reminder.vehicleId },
+        };
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+
+    if (rows.length > 0) {
+      const result = await prisma.notification.createMany({ data: rows });
+      notificationsCreated = result.count;
     }
   }
 

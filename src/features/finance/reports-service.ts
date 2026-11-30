@@ -122,13 +122,16 @@ async function getRevenueByPeriod(
 ): Promise<RevenueByPeriod[]> {
   const rows = await prisma.$queryRaw<RevenueRow[]>`
     SELECT
-      TO_CHAR(DATE_TRUNC('day', p.paid_at AT TIME ZONE ${GARAGE_TIMEZONE}), 'YYYY-MM-DD') AS day,
+      TO_CHAR(
+        DATE_TRUNC('day', (p."paidAt" AT TIME ZONE 'UTC') AT TIME ZONE ${GARAGE_TIMEZONE}),
+        'YYYY-MM-DD'
+      ) AS day,
       SUM(CASE WHEN p.type = 'PAYMENT' THEN p.amount ELSE 0 END) AS collected,
       SUM(CASE WHEN p.type = 'REFUND' THEN p.amount ELSE 0 END) AS refunded,
       SUM(CASE WHEN p.type = 'DEPOSIT' THEN p.amount ELSE 0 END) AS deposits
     FROM payments p
-    WHERE p.garage_id = ${garageId}
-      AND p.paid_at BETWEEN ${start} AND ${end}
+    WHERE p."garageId" = ${garageId}
+      AND p."paidAt" BETWEEN ${start} AND ${end}
     GROUP BY 1
     ORDER BY 1
   `;
@@ -263,10 +266,10 @@ async function getOutstandingTotals(garageId: string): Promise<{
     { outstanding: bigint; overdue: bigint }[]
   >`
     SELECT
-      COALESCE(SUM(total_amount - paid_amount), 0) AS outstanding,
-      COALESCE(SUM(CASE WHEN due_at IS NOT NULL AND due_at < NOW() THEN total_amount - paid_amount ELSE 0 END), 0) AS overdue
+      COALESCE(SUM("totalAmount" - "paidAmount"), 0) AS outstanding,
+      COALESCE(SUM(CASE WHEN "dueAt" IS NOT NULL AND "dueAt" < NOW() THEN "totalAmount" - "paidAmount" ELSE 0 END), 0) AS overdue
     FROM invoices
-    WHERE garage_id = ${garageId}
+    WHERE "garageId" = ${garageId}
       AND status IN ('ISSUED', 'PARTIALLY_PAID', 'OVERDUE')
   `;
   return {
@@ -291,19 +294,19 @@ async function getTopServices(
   >`
     SELECT
       qi.description,
-      SUM(qi.total_amount) AS revenue,
-      COUNT(DISTINCT q.repair_order_id) AS order_count
+      SUM(qi."totalAmount") AS revenue,
+      COUNT(DISTINCT q."repairOrderId") AS order_count
     FROM quotation_items qi
-    JOIN quotations q ON q.id = qi.quotation_id
-    WHERE q.garage_id = ${garageId}
+    JOIN quotations q ON q.id = qi."quotationId"
+    WHERE q."garageId" = ${garageId}
       AND EXISTS (
         SELECT 1
         FROM invoices inv
-        JOIN payments p ON p.invoice_id = inv.id
-        WHERE inv.repair_order_id = q.repair_order_id
+        JOIN payments p ON p."invoiceId" = inv.id
+        WHERE inv."repairOrderId" = q."repairOrderId"
           AND inv.status = 'PAID'
           AND p.type = 'PAYMENT'
-          AND p.paid_at BETWEEN ${start} AND ${end}
+          AND p."paidAt" BETWEEN ${start} AND ${end}
       )
     GROUP BY qi.description
     ORDER BY revenue DESC
@@ -327,18 +330,18 @@ async function getEstimatedCOGS(
   end: Date,
 ): Promise<number> {
   const result = await prisma.$queryRaw<{ total: bigint }[]>`
-    SELECT COALESCE(SUM(it.unit_cost * ABS(it.quantity)), 0) AS total
+    SELECT COALESCE(SUM(it."unitCost" * ABS(it.quantity)), 0) AS total
     FROM inventory_transactions it
     WHERE it.type = 'ISSUE'
-      AND it.garage_id = ${garageId}
+      AND it."garageId" = ${garageId}
       AND EXISTS (
         SELECT 1
         FROM invoices inv
-        JOIN payments p ON p.invoice_id = inv.id
-        WHERE inv.repair_order_id = it.repair_order_id
+        JOIN payments p ON p."invoiceId" = inv.id
+        WHERE inv."repairOrderId" = it."repairOrderId"
           AND inv.status = 'PAID'
           AND p.type = 'PAYMENT'
-          AND p.paid_at BETWEEN ${start} AND ${end}
+          AND p."paidAt" BETWEEN ${start} AND ${end}
       )
   `;
   return Number(result[0]?.total ?? 0);
