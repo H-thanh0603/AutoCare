@@ -32,13 +32,13 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-function fixture(...args: string[]): { repairOrderId?: string } {
+function fixture(...args: string[]): { repairOrderId?: string; vehicleId?: string } {
   const output = execFileSync(
     process.execPath,
     ["--import", "tsx", "tests/e2e/full-lifecycle-fixture.ts", ...args],
     { cwd: process.cwd(), encoding: "utf8", timeout: 30_000 },
   );
-  return JSON.parse(output) as { repairOrderId?: string };
+  return JSON.parse(output) as { repairOrderId?: string; vehicleId?: string };
 }
 
 async function login(page: Page, email: string, password: string): Promise<void> {
@@ -62,7 +62,7 @@ async function safeClick(page: Page, locator: ReturnType<Page["getByRole"]>, tim
 
 test.describe("Full 16-step lifecycle", () => {
   test("complete repair workflow", async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(360_000);
 
     const CUSTOMER_EMAIL = requiredEnv("E2E_CUSTOMER_EMAIL");
     const CUSTOMER_PASSWORD = requiredEnv("E2E_CUSTOMER_PASSWORD");
@@ -71,7 +71,8 @@ test.describe("Full 16-step lifecycle", () => {
 
     const setup = fixture("setup", CUSTOMER_EMAIL);
     const repairOrderId = setup.repairOrderId;
-    if (!repairOrderId) throw new Error("Fixture failed to create repair order.");
+    const vehicleId = setup.vehicleId;
+    if (!repairOrderId || !vehicleId) throw new Error("Fixture failed to create repair order.");
 
     let customerPage: Page | undefined;
     let receptionist: Page | undefined;
@@ -110,9 +111,13 @@ test.describe("Full 16-step lifecycle", () => {
       /* ============================================================= */
       /* STEP 3: Customer books an appointment                         */
       /* ============================================================= */
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      const slot = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}T08:00`;
+      // Slots must align to the garage grid: Mon-Sat open 07:30 with 60-minute
+      // slots, so 08:30 is the first aligned morning slot. Sunday opens 08:00
+      // with a different grid — skip to Monday to keep one valid time.
+      const bookingDay = new Date();
+      bookingDay.setDate(bookingDay.getDate() + 1);
+      if (bookingDay.getDay() === 0) bookingDay.setDate(bookingDay.getDate() + 1);
+      const slot = `${bookingDay.getFullYear()}-${String(bookingDay.getMonth() + 1).padStart(2, "0")}-${String(bookingDay.getDate()).padStart(2, "0")}T08:30`;
 
       await customerPage.goto("/tai-khoan/lich-hen/moi");
       await customerPage.waitForLoadState("networkidle");
@@ -125,7 +130,8 @@ test.describe("Full 16-step lifecycle", () => {
       }
 
       await customerPage.getByLabel(/thời gian hẹn/i).fill(slot);
-      await customerPage.getByLabel(/nhu cầu|lý do/i).fill("Bảo dưỡng định kỳ 10.000 km");
+      const serviceRequest = `Bảo dưỡng định kỳ 10.000 km — E2E ${runSuffix}`;
+      await customerPage.getByLabel(/nhu cầu|lý do/i).fill(serviceRequest);
       await safeClick(customerPage, customerPage.getByRole("button", { name: /đặt lịch/i }));
       await expect(customerPage.getByText(/thành công|đã đặt/i)).toBeVisible({ timeout: 15_000 });
 
@@ -138,10 +144,18 @@ test.describe("Full 16-step lifecycle", () => {
 
       await receptionist.goto("/lich-hen");
       await receptionist.waitForLoadState("networkidle");
-      await expect(receptionist.getByText("Bảo dưỡng định kỳ 10.000 km")).toBeVisible({ timeout: 15_000 });
+      // The appointments page is a day view defaulting to today; the booking is
+      // for a later date, so page forward with "Ngày sau" until it is shown.
+      const dayStart = new Date();
+      dayStart.setHours(0, 0, 0, 0);
+      const daysAhead = Math.round((bookingDay.getTime() - dayStart.getTime()) / 86_400_000);
+      for (let i = 0; i < daysAhead; i++) {
+        await safeClick(receptionist, receptionist.getByRole("button", { name: /ngày sau/i }));
+      }
+      await expect(receptionist.getByText(serviceRequest)).toBeVisible({ timeout: 15_000 });
       await safeClick(receptionist, receptionist.getByRole("button", { name: /xác nhận/i }));
       // Toast or status change confirms success
-      await expect(receptionist.getByText(/đã xác nhận|confirmed|CONFIRMED/i)).toBeVisible({ timeout: 15_000 });
+      await expect(receptionist.getByText(/đã xác nhận/i).first()).toBeVisible({ timeout: 15_000 });
 
       /* ============================================================= */
       /* STEPS 5-9: Fixture-created data                               */
@@ -160,24 +174,24 @@ test.describe("Full 16-step lifecycle", () => {
 
       // Start each NOT_STARTED task
       for (let attempt = 0; attempt < 5; attempt++) {
-        const startBtn = technician.getByRole("button", { name: "Bắt đầu" });
+        const startBtn = technician.getByRole("button", { name: "Bắt đầu", exact: true });
         const count = await startBtn.count().catch(() => 0);
         if (count === 0) break;
         await startBtn.first().click();
-        await technician.waitForTimeout(800);
+        await technician.waitForTimeout(1_500);
       }
 
       // Complete each IN_PROGRESS task
       for (let attempt = 0; attempt < 5; attempt++) {
-        const completeBtn = technician.getByRole("button", { name: "Hoàn tất" });
+        const completeBtn = technician.getByRole("button", { name: "Hoàn tất", exact: true });
         const count = await completeBtn.count().catch(() => 0);
         if (count === 0) break;
         await completeBtn.first().click();
-        await technician.waitForTimeout(800);
+        await technician.waitForTimeout(1_500);
       }
 
       // Auto-transition to QUALITY_CHECK when all tasks done
-      await expect(technician.getByText("QUALITY_CHECK")).toBeVisible({ timeout: 15_000 });
+      await expect(technician.getByText(/kiểm tra chất lượng/i).first()).toBeVisible({ timeout: 15_000 });
 
       /* ============================================================= */
       /* STEP 11: Assert inventory updated                             */
@@ -193,24 +207,38 @@ test.describe("Full 16-step lifecycle", () => {
 
       await cashier.goto(`/lenh-sua-chua/${repairOrderId}`);
       await cashier.waitForLoadState("networkidle");
-      await expect(cashier.getByText("QUALITY_CHECK")).toBeVisible({ timeout: 15_000 });
+      await expect(cashier.getByText(/kiểm tra chất lượng/i).first()).toBeVisible({ timeout: 15_000 });
 
       await safeClick(cashier, cashier.getByRole("button", { name: /tạo hóa đơn/i }));
       await expect(cashier.getByText(/đã tạo hóa đơn|DRAFT/i)).toBeVisible({ timeout: 15_000 });
 
       /* ============================================================= */
-      /* STEP 13: Record payment                                       */
+      /* STEP 13: Record payment — a DRAFT invoice is not a financial   */
+      /* document, it must be issued before any payment is accepted.    */
       /* ============================================================= */
+      await safeClick(cashier, cashier.getByRole("button", { name: "Phát hành", exact: true }));
+      await expect(cashier.getByText(/đã phát hành/i)).toBeVisible({ timeout: 15_000 });
+      // The payment control is two-step: "Ghi nhận thanh toán" opens the inline
+      // amount form, which is then confirmed with "Xác nhận".
       await safeClick(cashier, cashier.getByRole("button", { name: /ghi nhận thanh toán/i }));
       await cashier.getByPlaceholder(/tối đa/i).fill("850000");
-      await safeClick(cashier, cashier.getByRole("button", { name: /xác nhận/i }));
-      await expect(cashier.getByText(/đã ghi nhận|PAID|PARTIALLY_PAID/i)).toBeVisible({ timeout: 15_000 });
+      await safeClick(cashier, cashier.getByRole("button", { name: "Xác nhận", exact: true }));
+      await expect(cashier.getByText(/đã ghi nhận/i)).toBeVisible({ timeout: 15_000 });
 
       /* ============================================================= */
       /* STEP 14: Quality check — pass                                 */
+      /* quality-check:write is a manager-only permission, so the      */
+      /* cashier cannot perform this step by design.                   */
       /* ============================================================= */
-      await safeClick(cashier, cashier.getByRole("button", { name: /nghiệm thu đạt/i }));
-      await expect(cashier.getByText(/sẵn sàng giao xe|READY_FOR_DELIVERY/i)).toBeVisible({ timeout: 15_000 });
+      const manager = await browser.newPage();
+      await login(manager, requiredEnv("E2E_MANAGER_EMAIL"), STAFF_PASSWORD);
+      await manager.goto(`/lenh-sua-chua/${repairOrderId}`);
+      await manager.waitForLoadState("networkidle");
+      await safeClick(manager, manager.getByRole("button", { name: /nghiệm thu đạt/i }));
+      await expect(manager.getByText(/sẵn sàng giao xe/i)).toBeVisible({ timeout: 15_000 });
+      await manager.close();
+      await cashier.reload();
+      await cashier.waitForLoadState("networkidle");
 
       /* ============================================================= */
       /* STEP 15: Deliver vehicle                                      */
@@ -219,10 +247,13 @@ test.describe("Full 16-step lifecycle", () => {
       await expect(cashier.getByText(/đã bàn giao|COMPLETED/i)).toBeVisible({ timeout: 15_000 });
 
       /* ============================================================= */
-      /* STEP 16: Health record synced                                 */
+      /* STEP 16: Health record synced — the delivery writes a          */
+      /* maintenance record + timeline event; verify on the customer's  */
+      /* own vehicle health page, which is the feature's whole point.   */
       /* ============================================================= */
-      await expect(cashier.getByText(/hồ sơ|sức khỏe|bảo dưỡng/i)).toBeVisible({ timeout: 15_000 });
-      await expect(cashier.getByText("COMPLETED")).toBeVisible();
+      await customerPage.goto(`/tai-khoan/xe/${vehicleId}`);
+      await customerPage.waitForLoadState("networkidle");
+      await expect(customerPage.getByText(/sửa chữa đợt/i).first()).toBeVisible({ timeout: 15_000 });
 
     } finally {
       try { fixture("cleanup", repairOrderId); } catch { /* best effort */ }

@@ -250,3 +250,57 @@ describe("M8 — webp magic bytes must verify the WEBP fourCC", () => {
     expect(detectMediaKind("image/webp", webp)).toBe("IMAGE");
   });
 });
+
+describe("invoice code generation self-heals when legacy data bypassed the sequence", () => {
+  it("skips codes already taken by imported invoices", async () => {
+    const legacyGarage = await prisma.garage.create({ data: { name: `${PREFIX}-legacy-garage`, phone: "0900000001" } });
+    const legacyCustomer = await prisma.customer.create({
+      data: { garageId: legacyGarage.id, userId: customerUserId, name: "Legacy", phone: `${PREFIX}-legacy-phone` },
+    });
+    const year = new Date().getFullYear();
+    // Imported/seeded invoice occupying INV-<year>-0001 without advancing the counter.
+    await prisma.invoice.create({
+      data: {
+        garageId: legacyGarage.id,
+        code: `INV-${year}-0001`,
+        customerId: legacyCustomer.id,
+        status: "PAID",
+        subtotal: 100000,
+        totalAmount: 100000,
+        paidAmount: 100000,
+      },
+    });
+
+    const vehicle = await prisma.vehicle.create({ data: { licensePlate: `51L${Math.floor(Math.random() * 899999) + 100000}`, brand: "Honda", model: "City" } });
+    await prisma.vehicleOwnership.create({ data: { vehicleId: vehicle.id, customerId: legacyCustomer.id, isCurrent: true } });
+    const order = await prisma.repairOrder.create({
+      data: { garageId: legacyGarage.id, code: `RO-LEG-${Date.now()}`, vehicleId: vehicle.id, customerId: legacyCustomer.id, status: "INSPECTING" },
+    });
+    const q = await saveQuotationDraft(legacyGarage.id, actorUserId, {
+      repairOrderId: order.id,
+      note: null,
+      validUntil: null,
+      items: [{ type: "SERVICE", description: "Legacy item", quantity: 1, unitPrice: 300000, discountAmount: 0 }],
+    });
+    await sendQuotation(legacyGarage.id, actorUserId, q.id);
+    const qItems = await prisma.quotationItem.findMany({ where: { quotationId: q.id } });
+    await decideQuotationItem(customerUserId, qItems[0].id, { status: "APPROVED", customerNote: null });
+
+    const invoice = await createInvoiceFromRepairOrder({ garageId: legacyGarage.id, repairOrderId: order.id, actorUserId });
+
+    expect(invoice.code).toBe(`INV-${year}-0002`);
+
+    await prisma.notification.deleteMany({ where: { garageId: legacyGarage.id } });
+    await prisma.invoiceItem.deleteMany({ where: { invoice: { garageId: legacyGarage.id } } });
+    await prisma.invoice.deleteMany({ where: { garageId: legacyGarage.id } });
+    await prisma.quotationItem.deleteMany({ where: { quotation: { garageId: legacyGarage.id } } });
+    await prisma.quotation.deleteMany({ where: { garageId: legacyGarage.id } });
+    await prisma.workTask.deleteMany({ where: { garageId: legacyGarage.id } });
+    await prisma.repairOrder.deleteMany({ where: { garageId: legacyGarage.id } });
+    await prisma.vehicleOwnership.deleteMany({ where: { customerId: legacyCustomer.id } });
+    await prisma.vehicle.delete({ where: { id: vehicle.id } });
+    await prisma.customer.delete({ where: { id: legacyCustomer.id } });
+    await prisma.repairOrderSequence.deleteMany({ where: { garageId: legacyGarage.id } });
+    await prisma.garage.delete({ where: { id: legacyGarage.id } });
+  });
+});

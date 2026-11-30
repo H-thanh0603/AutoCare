@@ -115,7 +115,7 @@ async function setup(customerEmail: string) {
     });
   }
 
-  return { repairOrderId: repairOrder.id };
+  return { repairOrderId: repairOrder.id, vehicleId: ownership.vehicleId };
 }
 
 async function cleanup(repairOrderId: string) {

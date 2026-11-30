@@ -88,7 +88,18 @@ export async function createInvoiceFromRepairOrder(input: {
 
     const summary = calculateInvoiceSummary(lineItems, discountAmount, taxRatePercent);
     const year = new Date().getFullYear();
-    const code = await nextInvoiceCode(tx, garageId, year);
+    // The sequence can lag behind reality when invoices were imported or seeded
+    // outside this flow (their codes exist but never advanced the counter).
+    // Skipping forward inside the transaction is self-healing: once the counter
+    // catches up it never lags again. The unique index remains the real guard
+    // for concurrent creation.
+    let code = await nextInvoiceCode(tx, garageId, year);
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const clash = await tx.invoice.findFirst({ where: { garageId, code }, select: { id: true } });
+      if (!clash) break;
+      code = await nextInvoiceCode(tx, garageId, year);
+      if (attempt === 49) throw new BusinessRuleError("Không thể sinh mã hóa đơn duy nhất.");
+    }
 
     const invoice = await tx.invoice.create({
       data: {
