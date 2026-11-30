@@ -11,7 +11,32 @@
 
 import { prisma } from "../../src/lib/prisma";
 
+/**
+ * Login rate limits persist in Redis across runs (by design in production),
+ * so repeated E2E iterations within 15 minutes exhaust each test account's
+ * bucket and later logins silently fail. Clearing the login keys is part of
+ * test isolation, same as deleting fixture rows.
+ */
+async function clearLoginRateLimits() {
+  const url = process.env.REDIS_URL;
+  if (!url) return;
+  try {
+    const { default: Redis } = await import("ioredis");
+    const redis = new Redis(url, { maxRetriesPerRequest: 1, lazyConnect: false });
+    let cursor = "0";
+    do {
+      const [next, keys] = await redis.scan(cursor, "MATCH", "ratelimit:login:*", "COUNT", 100);
+      cursor = next;
+      if (keys.length > 0) await redis.del(...keys);
+    } while (cursor !== "0");
+    redis.disconnect();
+  } catch {
+    // best effort — the run may still pass if buckets are not exhausted
+  }
+}
+
 async function setup(customerEmail: string) {
+  await clearLoginRateLimits();
   const customer = await prisma.customer.findFirstOrThrow({
     where: { user: { email: customerEmail } },
   });

@@ -47,6 +47,11 @@ async function login(page: Page, email: string, password: string): Promise<void>
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Mật khẩu").fill(password);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
+  // networkidle is not enough: the session cookie is only set when the login
+  // server action finishes, and a quiet moment can fire before the client-side
+  // navigation. Waiting for the URL to leave /dang-nhap guarantees the cookie
+  // exists before any subsequent navigation.
+  await page.waitForURL((url) => !url.pathname.startsWith("/dang-nhap"), { timeout: 20_000 });
   await page.waitForLoadState("networkidle");
 }
 
