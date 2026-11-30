@@ -93,8 +93,12 @@ test.describe("Full 16-step lifecycle", () => {
       await customerPage.waitForLoadState("networkidle");
       await expect(customerPage.getByRole("heading", { name: /thêm xe|đăng ký xe/i })).toBeVisible({ timeout: 10_000 });
 
-      await customerPage.getByLabel(/biển số/i).fill("30X-999.99");
-      await customerPage.getByLabel(/VIN/i).fill("VNAAAA12345678901");
+      const runSuffix = String(Date.now()).slice(-6);
+      const plate = `30Z${runSuffix}`;
+      const vin = `VN${Date.now()}`.slice(0, 17);
+      await customerPage.getByLabel(/garage/i).selectOption({ label: "Gara Ô Tô AutoCare Long Biên" });
+      await customerPage.getByLabel(/biển số/i).fill(plate);
+      await customerPage.getByLabel(/VIN/i).fill(vin);
       await customerPage.getByLabel(/hãng/i).fill("Toyota");
       await customerPage.getByLabel(/model/i).fill("Camry 2.5Q");
       await customerPage.getByLabel(/năm sản xuất/i).fill("2024");
@@ -117,7 +121,7 @@ test.describe("Full 16-step lifecycle", () => {
       // Select vehicle — try multiple selector strategies
       const vehicleSelect = customerPage.getByLabel(/xe|phương tiện/i).first();
       if (await vehicleSelect.isVisible({ timeout: 3_000 }).catch(() => false)) {
-        await vehicleSelect.selectOption({ label: "30X-999.99" });
+        await vehicleSelect.selectOption({ label: plate });
       }
 
       await customerPage.getByLabel(/thời gian hẹn/i).fill(slot);

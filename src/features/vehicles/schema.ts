@@ -92,6 +92,15 @@ export const createVehicleSchema = vehicleSchema.extend({
 
 export type CreateVehicleInput = z.infer<typeof createVehicleSchema>;
 
+/**
+ * Portal self-registration: the owner is implicit (the session user), the
+ * garage is chosen instead, because the customer row is garage-scoped.
+ */
+export const portalVehicleSchema = vehicleSchema.extend({
+  garageId: z.string().trim().min(1, "Vui lòng chọn garage."),
+  currentKm: optionalNumber(mileageKmSchema),
+});
+
 export const mileageSchema = z.object({
   mileageKm: mileageKmSchema,
   note: optionalText(255),

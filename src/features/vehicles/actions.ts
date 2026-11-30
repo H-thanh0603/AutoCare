@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 
 import {
   createVehicleSchema,
+  portalVehicleSchema,
   mileageSchema,
   transferOwnershipSchema,
   vehicleSchema,
 } from "@/features/vehicles/schema";
+import { registerPortalVehicle } from "@/features/vehicles/portal-service";
 import {
   createGarageVehicle,
   deleteGarageVehicle,
@@ -91,6 +93,26 @@ export async function deleteVehicleAction(vehicleId: string): Promise<ActionResu
     const { garageId } = requireGarageScope(user);
     await deleteGarageVehicle(garageId, vehicleId);
     revalidatePath("/xe");
+  });
+}
+
+export async function createPortalVehicleAction(
+  formData: FormData,
+): Promise<ActionResult<{ id: string }>> {
+  return runAction(async () => {
+    const parsed = portalVehicleSchema.safeParse({
+      ...vehicleFormInput(formData),
+      garageId: formData.get("garageId"),
+      currentKm: formData.get("currentKm"),
+    });
+    if (!parsed.success) {
+      throw new ValidationError("Dữ liệu xe không hợp lệ.", formErrors(parsed.error));
+    }
+
+    const user = requirePermission(await getSessionUser(), "vehicle:write");
+    const vehicle = await registerPortalVehicle(user.id, parsed.data);
+    revalidatePath("/tai-khoan");
+    return vehicle;
   });
 }
 
