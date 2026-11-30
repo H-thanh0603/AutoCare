@@ -25,7 +25,7 @@ async function clearLoginRateLimits() {
     const redis = new Redis(url, { maxRetriesPerRequest: 1, lazyConnect: false });
     let cursor = "0";
     do {
-      const [next, keys] = await redis.scan(cursor, "MATCH", "ratelimit:login:*", "COUNT", 100);
+      const [next, keys] = await redis.scan(cursor, "MATCH", "ratelimit:*", "COUNT", 100);
       cursor = next;
       if (keys.length > 0) await redis.del(...keys);
     } while (cursor !== "0");
@@ -143,7 +143,24 @@ async function setup(customerEmail: string) {
   return { repairOrderId: repairOrder.id, vehicleId: ownership.vehicleId };
 }
 
-async function cleanup(repairOrderId: string) {
+async function cleanupAppointments() {
+  // Portal bookings from test runs are never cancelled; they stay open and both
+  // clutter the receptionist day view and block rebooking the same slot.
+  await prisma.appointment.deleteMany({ where: { serviceRequest: { contains: "E2E" } } });
+}
+
+async function deleteVehicleByPlate(plate: string) {
+  const owned = await prisma.vehicle.findMany({ where: { licensePlate: plate }, select: { id: true } });
+  const ids = owned.map((v) => v.id);
+  if (ids.length === 0) return;
+  await prisma.mileageLog.deleteMany({ where: { vehicleId: { in: ids } } });
+  await prisma.vehicleOwnership.deleteMany({ where: { vehicleId: { in: ids } } });
+  await prisma.vehicleTimelineEvent.deleteMany({ where: { vehicleId: { in: ids } } });
+  await prisma.vehicle.deleteMany({ where: { id: { in: ids } } });
+}
+
+async function cleanup(repairOrderId: string, plate?: string) {
+  await cleanupAppointments();
   const repairOrder = await prisma.repairOrder.findUnique({
     where: { id: repairOrderId },
     select: { id: true },
@@ -166,6 +183,7 @@ async function cleanup(repairOrderId: string) {
   await prisma.vehicleTimelineEvent.deleteMany({ where: { repairOrderId } });
   await prisma.maintenanceRecord.deleteMany({ where: { repairOrderId } });
   await prisma.repairOrder.deleteMany({ where: { id: repairOrderId } });
+  if (plate) await deleteVehicleByPlate(plate);
 
   // Clean up fixture-created service and part (only if no other references)
   const orphanService = await prisma.service.findFirst({
@@ -218,8 +236,8 @@ async function getRelatedIds(repairOrderId: string) {
 }
 
 async function main() {
-  const [mode, value] = process.argv.slice(2);
-  const output = mode === "setup" ? await setup(value) : await cleanup(value);
+  const [mode, value, extra] = process.argv.slice(2);
+  const output = mode === "setup" ? await setup(value) : await cleanup(value, extra);
   console.log(JSON.stringify(output ?? {}));
 }
 

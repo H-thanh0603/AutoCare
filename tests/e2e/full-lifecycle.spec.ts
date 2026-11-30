@@ -79,6 +79,7 @@ test.describe("Full 16-step lifecycle", () => {
     const vehicleId = setup.vehicleId;
     if (!repairOrderId || !vehicleId) throw new Error("Fixture failed to create repair order.");
 
+    let plate = "";
     let customerPage: Page | undefined;
     let receptionist: Page | undefined;
     let technician: Page | undefined;
@@ -100,7 +101,7 @@ test.describe("Full 16-step lifecycle", () => {
       await expect(customerPage.getByRole("heading", { name: /thêm xe|đăng ký xe/i })).toBeVisible({ timeout: 10_000 });
 
       const runSuffix = String(Date.now()).slice(-6);
-      const plate = `30Z${runSuffix}`;
+      plate = `30Z${runSuffix}`;
       const vin = `VN${Date.now()}`.slice(0, 17);
       await customerPage.getByLabel(/garage/i).selectOption({ label: "Gara Ô Tô AutoCare Long Biên" });
       await customerPage.getByLabel(/biển số/i).fill(plate);
@@ -261,7 +262,7 @@ test.describe("Full 16-step lifecycle", () => {
       await expect(customerPage.getByText(/sửa chữa đợt/i).first()).toBeVisible({ timeout: 15_000 });
 
     } finally {
-      try { fixture("cleanup", repairOrderId); } catch { /* best effort */ }
+      try { fixture("cleanup", repairOrderId, plate); } catch { /* best effort */ }
       await customerPage?.close().catch(() => {});
       await receptionist?.close().catch(() => {});
       await technician?.close().catch(() => {});

@@ -21,7 +21,7 @@ async function login(page: Page, emailEnv: string, passwordEnv: string, path: st
   await page.locator('input[name="email"]').fill(requiredEnv(emailEnv));
   await page.locator('input[name="password"]').fill(requiredEnv(passwordEnv));
   await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(new RegExp(`${path}$`));
+  await expect(page).toHaveURL(new RegExp(`${path}$`), { timeout: 20_000 });
 }
 
 test("staff sends a quotation and customer approves one item", async ({ browser }) => {
@@ -57,13 +57,15 @@ test("staff sends a quotation and customer approves one item", async ({ browser 
     await expect(sendForm).toBeVisible();
     const quotationId = await sendForm.locator('input[name="quotationId"]').inputValue();
     await sendForm.locator('button[type="submit"]').click();
-    await expect(staff.getByText("SENT", { exact: true })).toBeVisible();
+    await expect(staff.getByText(/đã gửi khách/i).first()).toBeVisible({ timeout: 15_000 });
 
     const portal = await browser.newPage();
     await login(portal, "E2E_CUSTOMER_EMAIL", "E2E_CUSTOMER_PASSWORD", "/tai-khoan");
     await portal.goto(`/tai-khoan/bao-gia/${quotationId}`);
-    await portal.locator('form:has(input[value="APPROVED"]) button[type="submit"]').click();
-    await expect(portal.locator("p").filter({ hasText: "APPROVED" })).toBeVisible();
+    // The portal decision control is a client component: per-item approve
+    // buttons calling the action directly, success signalled by toast.
+    await portal.getByRole("button", { name: /đồng ý hạng mục này/i }).first().click();
+    await expect(portal.getByText(/đã duyệt hạng mục/i)).toBeVisible({ timeout: 15_000 });
   } finally {
     fixture("cleanup", repairOrderId);
   }

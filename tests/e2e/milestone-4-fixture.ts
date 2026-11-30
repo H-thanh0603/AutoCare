@@ -42,6 +42,8 @@ async function cleanup(repairOrderId: string) {
     await prisma.inspectionItem.deleteMany({ where: { inspectionId: inspection.id } });
     await prisma.inspection.deleteMany({ where: { id: inspection.id } });
   }
+  await prisma.workLog.deleteMany({ where: { workTask: { repairOrderId } } });
+  await prisma.workTask.deleteMany({ where: { repairOrderId } });
   await prisma.repairOrder.deleteMany({ where: { id: repairOrderId } });
 }
 
