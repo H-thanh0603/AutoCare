@@ -355,6 +355,55 @@ export async function getInvoices(
   });
 }
 
+export const INVOICE_PAGE_SIZE = 20;
+
+/**
+ * Totals for the invoices dashboard, aggregated in SQL — the previous
+ * implementation loaded every invoice with every payment into Node just to
+ * sum two numbers, which does not survive a year of real garage traffic.
+ */
+export async function getInvoiceTotals(garageId: string): Promise<{
+  totalCount: number;
+  totalCollectedVnd: number;
+  totalPendingVnd: number;
+}> {
+  const rows = await prisma.$queryRaw<
+    { count: bigint; collected: bigint; pending: bigint }[]
+  >`
+    SELECT
+      COUNT(*) AS count,
+      COALESCE(SUM("paidAmount"), 0) AS collected,
+      COALESCE(SUM(CASE WHEN status NOT IN ('PAID', 'CANCELLED') THEN GREATEST("totalAmount" - "paidAmount", 0) ELSE 0 END), 0) AS pending
+    FROM invoices
+    WHERE "garageId" = ${garageId}
+  `;
+  return {
+    totalCount: Number(rows[0]?.count ?? 0),
+    totalCollectedVnd: Number(rows[0]?.collected ?? 0),
+    totalPendingVnd: Number(rows[0]?.pending ?? 0),
+  };
+}
+
+/** Paginated invoice list — bounded no matter how large the ledger grows. */
+export async function getInvoiceListPage(
+  garageId: string,
+  options?: { page?: number; pageSize?: number },
+) {
+  const page = Math.max(1, options?.page ?? 1);
+  const pageSize = Math.max(1, Math.min(100, options?.pageSize ?? INVOICE_PAGE_SIZE));
+  return prisma.invoice.findMany({
+    where: { garageId },
+    include: {
+      customer: { select: { id: true, name: true, phone: true, email: true } },
+      repairOrder: { select: { id: true, code: true, vehicle: { select: { licensePlate: true, brand: true, model: true } } } },
+      payments: { orderBy: { paidAt: "desc" } },
+    },
+    orderBy: { createdAt: "desc" },
+    skip: (page - 1) * pageSize,
+    take: pageSize,
+  });
+}
+
 export async function getInvoiceById(invoiceId: string, garageId: string) {
   const invoice = await prisma.invoice.findFirst({
     where: { id: invoiceId, garageId },

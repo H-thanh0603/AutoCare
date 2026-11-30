@@ -11,7 +11,7 @@ import {
   User,
 } from "lucide-react";
 
-import { getInvoices } from "@/features/invoices/service";
+import { getInvoiceListPage, getInvoiceTotals, INVOICE_PAGE_SIZE } from "@/features/invoices/service";
 import { InvoiceActions } from "@/features/invoices/invoice-actions";
 import { requireStaffPermissionPage } from "@/features/auth/guards";
 import { invoiceStatusLabel } from "@/features/repair-orders/labels";
@@ -30,21 +30,24 @@ const DATE_TIME_FORMATTER = new Intl.DateTimeFormat("vi-VN", {
   minute: "2-digit",
 });
 
-export default async function InvoicesPage() {
+export default async function InvoicesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>;
+}) {
   const { user, garageId } = await requireStaffPermissionPage("/hoa-don", "invoice:read");
-  const invoices = await getInvoices(garageId);
+  const { page: pageParam } = await searchParams;
+  const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
+
+  const [invoices, totals] = await Promise.all([
+    getInvoiceListPage(garageId, { page }),
+    getInvoiceTotals(garageId),
+  ]);
+  const totalPages = Math.max(1, Math.ceil(totals.totalCount / INVOICE_PAGE_SIZE));
   const canInvoice = can(user, "invoice:write");
   const canPay = can(user, "payment:write");
-
-  let totalCollectedVnd = 0;
-  let totalPendingVnd = 0;
-
-  for (const inv of invoices) {
-    totalCollectedVnd += inv.paidAmount;
-    if (inv.status !== "PAID" && inv.status !== "CANCELLED") {
-      totalPendingVnd += Math.max(0, inv.totalAmount - inv.paidAmount);
-    }
-  }
+  const totalCollectedVnd = totals.totalCollectedVnd;
+  const totalPendingVnd = totals.totalPendingVnd;
 
   return (
     <div className="space-y-8">
@@ -62,7 +65,7 @@ export default async function InvoicesPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
         <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-1">
           <span className="text-xs font-bold text-slate-500 uppercase block">Tổng số Hóa đơn</span>
-          <span className="text-2xl font-black text-slate-900 font-mono">{invoices.length} Hóa đơn</span>
+          <span className="text-2xl font-black text-slate-900 font-mono">{totals.totalCount} Hóa đơn</span>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-1">
@@ -165,6 +168,30 @@ export default async function InvoicesPage() {
               </div>
             );
           })
+        )}
+
+        {totalPages > 1 && (
+          <nav className="flex items-center justify-center gap-3 pt-2" aria-label="Phân trang hóa đơn">
+            {page > 1 ? (
+              <a
+                href={`/hoa-don?page=${page - 1}`}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:border-emerald-300"
+              >
+                ← Trang trước
+              </a>
+            ) : null}
+            <span className="text-sm text-slate-500 font-semibold">
+              Trang {page} / {totalPages}
+            </span>
+            {page < totalPages ? (
+              <a
+                href={`/hoa-don?page=${page + 1}`}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:border-emerald-300"
+              >
+                Trang sau →
+              </a>
+            ) : null}
+          </nav>
         )}
       </div>
     </div>
